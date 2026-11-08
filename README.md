@@ -2,6 +2,8 @@
 
 Personal finance for India and beyond: accounts, cards, UPI, budgets, goals with auto-save, bills, debt, net worth, offers, credit score, bank linking through the Account Aggregator framework, and an on-device AI assistant.
 
+**Project page (use case, features, architecture):** https://sadiqgpasha89.github.io/Personal-Finance-Management-App/
+
 ```
 app/                 core: Next.js UI + REST API + ledger
 services/aggregator  Account Aggregator (FIU) client + sandbox AA

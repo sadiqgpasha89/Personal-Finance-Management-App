@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledgerly – Personal Finance Management App</title>
+<meta name="description" content="Ledgerly is a personal finance app for India and beyond: accounts, cards, UPI, budgets, goals, bills, debt, net worth, credit score, bank linking via Account Aggregator, and an on-device AI assistant.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg:#f7f8fa; --card:#ffffff; --line:#e2e5eb; --ink:#141821; --mute:#646c7c;
+    --brand:#146e5a; --brand-ink:#ffffff; --accent:#f5c542; --soft:#e7f4f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0e1117; --card:#161b24; --line:#282f3c; --ink:#e8ecf2; --mute:#8e97a8; --brand:#46c8aa; --brand-ink:#0e1117; --soft:#14282a; }
+  }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--bg); color:var(--ink); line-height:1.6;
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:var(--brand); }
+  .wrap { max-width:1040px; margin:0 auto; padding:0 20px; }
+  header.top { border-bottom:1px solid var(--line); background:var(--card); position:sticky; top:0; z-index:10; }
+  header.top .wrap { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:60px; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:1.15rem; color:var(--brand); text-decoration:none; }
+  .brand img { width:30px; height:30px; }
+  nav.links { display:flex; gap:18px; flex-wrap:wrap; font-size:.92rem; }
+  nav.links a { color:var(--mute); text-decoration:none; }
+  nav.links a:hover { color:var(--ink); }
+  .btn { display:inline-flex; align-items:center; gap:8px; padding:11px 18px; border-radius:10px; border:1px solid var(--line);
+    background:var(--card); color:var(--ink); font-weight:600; text-decoration:none; min-height:44px; }
+  .btn:hover { border-color:var(--brand); }
+  .btn.primary { background:var(--brand); border-color:var(--brand); color:var(--brand-ink); }
+  .btn:focus-visible, a:focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+  .hero { padding:72px 0 56px; text-align:center; }
+  .hero img.logo { width:84px; height:84px; margin-bottom:12px; }
+  .hero h1 { font-size:clamp(2rem,5vw,3.2rem); line-height:1.15; margin:0 0 16px; letter-spacing:-.02em; }
+  .hero p.lead { max-width:680px; margin:0 auto 28px; color:var(--mute); font-size:1.1rem; }
+  .cta { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  section { padding:52px 0; border-top:1px solid var(--line); }
+  section h2 { font-size:1.6rem; margin:0 0 8px; letter-spacing:-.01em; }
+  section p.sub { color:var(--mute); margin:0 0 28px; max-width:720px; }
+  .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .card h3 { margin:0 0 6px; font-size:1.05rem; }
+  .card p { margin:0; color:var(--mute); font-size:.95rem; }
+  .ic { display:inline-grid; place-items:center; width:38px; height:38px; border-radius:10px; background:var(--soft); margin-bottom:10px; font-size:1.2rem; }
+  .persona { border-left:4px solid var(--accent); }
+  .steps { counter-reset:s; display:grid; gap:14px; }
+  .step { display:grid; grid-template-columns:44px 1fr; gap:14px; align-items:start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .step::before { counter-increment:s; content:counter(s); display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:var(--brand); color:var(--brand-ink); font-weight:700; }
+  .step h3 { margin:0 0 4px; font-size:1.02rem; }
+  .step p { margin:0; color:var(--mute); font-size:.95rem; }
+  pre { background:#0e1117; color:#e8ecf2; padding:16px; border-radius:12px; overflow:auto; font-size:.88rem; line-height:1.5; }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  p code, li code, td code { background:var(--soft); padding:1px 6px; border-radius:6px; font-size:.88em; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:.93rem; }
+  th,td { text-align:left; padding:11px 14px; border-top:1px solid var(--line); vertical-align:top; }
+  thead th { border-top:0; color:var(--mute); font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; }
+  .tbl { overflow-x:auto; }
+  .tag { display:inline-block; font-size:.75rem; padding:2px 9px; border-radius:99px; border:1px solid var(--line); color:var(--mute); }
+  .tag.real { color:var(--brand); border-color:var(--brand); }
+  .tag.sbx { color:#b07100; border-color:#b07100; }
+  .diagram { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; overflow-x:auto; }
+  .diagram pre { background:transparent; color:var(--ink); padding:0; margin:0; }
+  footer { border-top:1px solid var(--line); padding:32px 0 48px; color:var(--mute); font-size:.9rem; text-align:center; }
+  @media (max-width:640px) { nav.links { display:none; } .hero { padding:48px 0 36px; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior:auto; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="30" height="30">Ledgerly</a>
+    <nav class="links" aria-label="Page sections">
+      <a href="#problem">The problem</a>
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#run">Run it</a>
+    </nav>
+    <a class="btn" href="https://github.com/sadiqgpasha89/Personal-Finance-Management-App">GitHub</a>
+  </div>
+</header>
+
+<main id="top">
+<div class="wrap">
+
+  <div class="hero">
+    <img class="logo" src="assets/logo.svg" alt="Ledgerly logo" width="84" height="84">
+    <h1>One calm place for all your money.</h1>
+    <p class="lead">Ledgerly is a personal finance management app for India and beyond. See where your money goes, plan where it should go, and build better habits, with your data staying under your control.</p>
+    <div class="cta">
+      <a class="btn primary" href="#run">Run it locally</a>
+      <a class="btn" href="https://github.com/sadiqgpasha89/Personal-Finance-Management-App">View source</a>
+      <a class="btn" href="#features">Explore features</a>
+    </div>
+  </div>
+
+  <section id="problem">
+    <h2>The use case</h2>
+    <p class="sub">Most people's money lives in many places: several bank accounts, credit cards, UPI apps, loans, bills and savings goals. No single view tells them if they are doing well.</p>
+    <div class="grid">
+      <div class="card persona">
+        <h3>Salaried professional</h3>
+        <p>Wants to know what is safe to spend this month after bills, EMIs and goals, without a spreadsheet.</p>
+      </div>
+      <div class="card persona">
+        <h3>Card and UPI-heavy spender</h3>
+        <p>Pays through many UPI apps and cards. Wants every payment categorised and subscriptions spotted automatically.</p>
+      </div>
+      <div class="card persona">
+        <h3>Debt payer and saver</h3>
+        <p>Wants a payoff plan for loans and cards, and goals that fund themselves on a schedule.</p>
+      </div>
+      <div class="card persona">
+        <h3>Privacy-minded user</h3>
+        <p>Does not want to hand a whole financial life to an ad-funded app. Wants an assistant that runs on their own machine.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>What you can do</h2>
+    <p class="sub">Everything below is in the app today. Register, then click <strong>Load demo data</strong> on the dashboard to explore six months of sample activity.</p>
+    <div class="grid">
+      <div class="card"><div class="ic" aria-hidden="true">🏦</div><h3>Accounts &amp; transactions</h3><p>Track every account and transaction with automatic categorisation, duplicate detection and undo.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">📄</div><h3>Statement import</h3><p>Import PDF (including password-protected), OFX/QFX, QIF and CSV. Results are reconciled against the statement's opening and closing balances before saving.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">💳</div><h3>Cards &amp; UPI</h3><p>Manage cards and UPI payees, build standard <code>upi://pay</code> links and QR codes, and recognise UPI bank narrations.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">📊</div><h3>Budgets</h3><p>Monthly budgets with rollover, plus a safe-to-spend figure that accounts for upcoming bills.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">🎯</div><h3>Goals with auto-save</h3><p>Set a target and a schedule. Contributions are moved in the ledger on the chosen date, catching up on any missed dates.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">🔔</div><h3>Bills &amp; subscriptions</h3><p>Recurring payments are detected and reminded, so nothing is missed and forgotten subscriptions surface.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">📉</div><h3>Debt payoff</h3><p>Loan amortisation and payoff strategies that show how much interest you save by paying earlier.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">🧭</div><h3>Net worth &amp; health score</h3><p>Assets minus liabilities over time, forecasts, explainable insights and a financial-health score.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">🔗</div><h3>Bank linking (Account Aggregator)</h3><p>Link banks through the RBI Account Aggregator framework with consent-based, encrypted data fetch.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">⭐</div><h3>Credit score</h3><p>Credit report and analysis, clearly labelled when running against the sandbox provider.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">🎁</div><h3>Offers</h3><p>Rule-based offer matching against your own history, showing the evidence for every match. Nothing leaves the app.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">🤖</div><h3>On-device AI assistant</h3><p>Ask about spending, bills, budgets or debts in plain language. Llama 3.2 1B runs locally, and every number comes from your verified ledger data.</p></div>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <p class="sub">From sign-up to useful answers in a few minutes.</p>
+    <div class="steps">
+      <div class="step"><div><h3>Add your money</h3><p>Create accounts, import a statement, or link a bank through the Account Aggregator flow (sandbox OTP <code>123456</code>).</p></div></div>
+      <div class="step"><div><h3>Let it organise</h3><p>Transactions are categorised, duplicates are caught, and recurring bills and subscriptions are detected.</p></div></div>
+      <div class="step"><div><h3>Plan</h3><p>Set budgets, goals with auto-save and a debt payoff plan. The dashboard shows what is safe to spend.</p></div></div>
+      <div class="step"><div><h3>Ask and improve</h3><p>Use the assistant for quick answers, and read the insights and health score to see what to change next.</p></div></div>
+    </div>
+  </section>
+
+  <section id="architecture">
+    <h2>Architecture</h2>
+    <p class="sub">A modular core plus four small services. The ledger stays one deployable because it is one consistent database. Pieces with a different security or compute profile run as separate processes with a narrow, authenticated API.</p>
+    <div class="diagram" role="img" aria-label="Browser talks to the core app on port 3100, which talks to the aggregator, bureau and assistant services; the scheduler calls the core.">
+<pre>browser ──HTTPS──▶ core :3100  (Next.js UI + REST API + ledger, SQLite)
+                     │
+        signed tokens (HMAC, 5 min)
+                     │
+      ┌──────────────┼───────────────┐
+      ▼              ▼               ▼
+ aggregator :3201  bureau :3202   assistant :3203
+ Account Aggregator credit report  Llama 3.2 1B (llama.cpp)
+ client + sandbox  + analysis      + chat history
+
+ scheduler :3204 ──▶ core   (goal auto-saves, stale bank syncs)</pre>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card"><h3>Privacy by design</h3><p>The assistant and scheduler run on a network with no route to the internet, so the on-device model cannot send data out.</p></div>
+      <div class="card"><h3>Failure isolation</h3><p>The core keeps working if any service is down, and the assistant falls back to built-in rules.</p></div>
+      <div class="card"><h3>Hardened containers</h3><p>Read-only containers, all capabilities dropped, per-service audience-bound tokens.</p></div>
+    </div>
+  </section>
+
+  <section id="status">
+    <h2>What is real and what is a sandbox</h2>
+    <p class="sub">Honest scope matters for a finance tool. Nothing here is a real bank, bureau or payment integration until you configure one.</p>
+    <div class="tbl">
+    <table>
+      <thead><tr><th>Capability</th><th>Status</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Account Aggregator link</td><td><span class="tag sbx">Sandbox</span></td><td>Built to the ReBIT/Sahamati spec against a built-in sandbox AA. Going live needs FIU registration with a licensed AA.</td></tr>
+        <tr><td>Credit report</td><td><span class="tag sbx">Sandbox</span></td><td>Clearly labelled, and not a CIBIL score.</td></tr>
+        <tr><td>UPI</td><td><span class="tag real">Links only</span></td><td>Builds <code>upi://pay</code> links and QR codes. Ledgerly does not move money.</td></tr>
+        <tr><td>Goal auto-save</td><td><span class="tag real">Bookkeeping</span></td><td>Moves money inside the ledger. It does not debit a bank account.</td></tr>
+        <tr><td>Llama 3.2 1B assistant</td><td><span class="tag real">Real</span></td><td>Runs on-device on CPU for intent extraction. Answers are rendered from verified data.</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it locally</h2>
+    <p class="sub">Requires Node.js 22.18 or newer.</p>
+<pre><code>git clone https://github.com/sadiqgpasha89/Personal-Finance-Management-App.git
+cd Personal-Finance-Management-App
+
+(cd app &amp;&amp; npm install) &amp;&amp; (cd services/assistant &amp;&amp; npm install)
+npm run model:download      # Llama 3.2 1B, ~0.8 GB
+(cd app &amp;&amp; npm run build)
+npm run dev:all -- --prod   # core :3100 + services :3201-3204</code></pre>
+    <p>Open <code>http://localhost:3100</code>, register, load the demo data, then try <strong>Bank links</strong>, <strong>Cards</strong>, <strong>UPI</strong>, <strong>Credit score</strong> and the <strong>Assistant</strong>.</p>
+    <p style="margin-top:20px">
+      <a class="btn primary" href="https://github.com/sadiqgpasha89/Personal-Finance-Management-App">Get the code</a>
+      <a class="btn" href="https://github.com/sadiqgpasha89/Personal-Finance-Management-App/blob/main/docs/ARCHITECTURE.md">Architecture doc</a>
+      <a class="btn" href="https://github.com/sadiqgpasha89/Personal-Finance-Management-App/blob/main/app/docs/Ledgerly-Intelligence-Guide.pdf">Intelligence Guide (PDF)</a>
+    </p>
+  </section>
+
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Ledgerly by <a href="https://github.com/sadiqgpasha89">sadiqgpasha89</a>. Built with Next.js, SQLite and Llama.</p>
+    <p>Llama 3.2 is used under the <a href="https://www.llama.com/llama3_2/license/">Llama 3.2 Community License</a>. <strong>Built with Llama.</strong></p>
+  </div>
+</footer>
+
+</body>
+</html>
