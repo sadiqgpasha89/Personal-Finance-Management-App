@@ -1,5 +1,5 @@
-// Measures how well the on-device model picks the intent. Run: node src/eval.ts   (needs the model file)
-import { loadLlama } from './llm.ts';
+// Measures how well the model configured in .env (ASSISTANT_PROVIDER / ASSISTANT_MODEL / ...) picks the intent. Run: node src/eval.ts
+import { configFromEnv, loadLlm } from './llm.ts';
 import { PLAN_SCHEMA, PLAN_SYSTEM, guard, normalizePlan, planPrompt } from './planner.ts';
 
 export const CASES: [string, string][] = [
@@ -16,7 +16,7 @@ export const CASES: [string, string][] = [
 /** Questions that appear (verbatim) in the planner prompt's examples; reported separately so they do not flatter the score. */
 const IN_PROMPT = new Set(['How much did I spend on eating out last month?', 'show my 5 biggest purchases this month', 'what am I paying for every month', 'what is my cibil score', 'thanks']);
 if (process.argv[1]?.endsWith('eval.ts')) {
-  const llm = await loadLlama({ modelPath: process.env.LLAMA_MODEL_PATH ?? './models/Llama-3.2-1B-Instruct-Q4_K_M.gguf' }); let raw = 0, guarded = 0, hRaw = 0, hGuard = 0, held = 0; const wrong: string[] = []; const t0 = Date.now();
+  const { cfg, problem } = configFromEnv(process.env); if (!cfg) { console.error(problem ?? 'Set ASSISTANT_PROVIDER=ollama|openai and ASSISTANT_MODEL to evaluate a model.'); process.exit(1); } const llm = loadLlm(cfg); let raw = 0, guarded = 0, hRaw = 0, hGuard = 0, held = 0; const wrong: string[] = []; const t0 = Date.now();
   for (const [q, want] of CASES) { const p = normalizePlan(await llm.plan(PLAN_SYSTEM, planPrompt(q, null, null), PLAN_SCHEMA)); const got = p?.intent ?? 'none'; const g = guard(q, got as any).intent; const h = !IN_PROMPT.has(q); if (h) held++; if (got === want) { raw++; if (h) hRaw++; } if (g === want) { guarded++; if (h) hGuard++; } else wrong.push(`${q}  ->  ${g} (wanted ${want})`); }
   console.log(`all ${CASES.length}: model alone ${raw}, with guards ${guarded}.  Held out of the prompt (${held}): model alone ${hRaw}, with guards ${hGuard}.  avg ${Math.round((Date.now() - t0) / CASES.length)} ms per plan`); console.log(wrong.join('\n')); await llm.close();
 }

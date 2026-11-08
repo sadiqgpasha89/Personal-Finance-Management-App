@@ -2,8 +2,8 @@ import { addDays, addMonths, categoriesIn, eom, nameIn, parseRange } from '../..
 import type { Entities } from './core.ts';
 
 /**
- * A 1B-parameter model is good at "which of these 18 things is the user asking about" and at pulling short phrases out of a sentence,
- * and unreliable at everything else (dates, JSON of arbitrary tools, arithmetic). So the model only picks an intent and copies phrases;
+ * A small model is good at "which of these 18 things is the user asking about" and at pulling short phrases out of a sentence,
+ * and unreliable at everything else (dates, JSON of arbitrary tools, arithmetic), and even large models misread numbers now and then. So the model only picks an intent and copies phrases;
  * code turns those phrases into real dates, real category names and validated tool arguments.
  */
 export const INTENTS = ['spending', 'transactions', 'income', 'subscriptions', 'bills', 'balances', 'budget', 'safe_to_spend', 'goals', 'auto_save', 'debts', 'health', 'trend', 'cards', 'upi', 'credit_score', 'offers', 'linked_banks', 'help'] as const;

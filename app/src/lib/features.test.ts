@@ -8,7 +8,7 @@ import { offersFor, setOfferStatus } from './offers';
 import { evaluateOffers, OfferMetrics } from './domain/offers';
 import { runTool, toolDefs, TOOLS } from './chat/tools';
 import { localAnswer, parseRange } from './chat/local';
-import { answer, chatStatus } from './chat';
+import { answer, chatStatus, provider } from './chat';
 import { llmConfigured } from './chat/agent';
 import { today } from './domain/dates';
 import { askClaude } from './chat/agent';
@@ -106,10 +106,16 @@ describe('offline assistant', () => {
     expect(localAnswer(c, 'blah blah').reply).toContain('Try');
   });
   it('does not leak another workspace', () => { expect(localAnswer(other, 'show my netflix charges').reply).toMatch(/did not find|no matching|Try/i); });
+  it('chooses the brain from ASSISTANT_PROVIDER: the service by default and for ollama/openai, Claude for anthropic, core rules only for rules', () => {
+    const was = process.env.ASSISTANT_PROVIDER; try {
+      delete process.env.ASSISTANT_PROVIDER; expect(provider()).toBe('service');
+      for (const [v, want] of [['rules', 'rules'], ['ollama', 'service'], ['OpenAI', 'service'], ['anthropic', 'claude']] as const) { process.env.ASSISTANT_PROVIDER = v; expect(provider()).toBe(want); }
+    } finally { if (was === undefined) delete process.env.ASSISTANT_PROVIDER; else process.env.ASSISTANT_PROVIDER = was; }
+  });
   it('falls back to the built-in rules when the assistant service is down, and never calls external AI by default', async () => {
-    process.env.ASSISTANT_URL = 'http://127.0.0.1:1'; const st = await chatStatus(c); expect(st).toMatchObject({ provider: 'llama', engine: 'rules', on_device: true, external_ai: false });
+    process.env.ASSISTANT_PROVIDER = 'ollama'; process.env.ASSISTANT_URL = 'http://127.0.0.1:1'; const st = await chatStatus(c); expect(st).toMatchObject({ provider: 'service', engine: 'rules', service_up: false, external_ai: false });
     const r = await answer(c, 'what is my net worth?'); expect(r.engine).toBe('ledgerly-local'); expect(r.reply).toContain('net worth'); expect(r.conversation_id).toBeNull(); expect(r.note).toMatch(/unavailable/);
-    expect(llmConfigured()).toBe(false);
+    expect(llmConfigured()).toBe(false); delete process.env.ASSISTANT_PROVIDER;
   });
 
 });

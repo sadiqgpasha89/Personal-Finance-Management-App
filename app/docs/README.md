@@ -13,3 +13,5 @@ LEDGERLY_TEST_COUNT=$(npm test 2>&1 | grep -oP 'Tests\s+\K\d+') PYTHONHASHSEED=0
 ```
 
 Sample statements for trying the import (synthetic, not real accounts) live in `samples/statements/`, with ground truth used by the tests; regenerate them with `samples/statements/make_samples.py`.
+
+> **Note:** the PDF was generated before the assistant's model became configurable. Where it says the default assistant is on-device Llama 3.2 1B, read "the model chosen by `ASSISTANT_PROVIDER` / `ASSISTANT_MODEL` in `.env`, or built-in rules if none". See the repository README. The build sources in `build/` still contain the old wording and need updating before the PDF is regenerated.

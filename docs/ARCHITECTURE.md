@@ -15,7 +15,7 @@ Ledgerly is a **modular core plus four small services**. The ledger stays one de
         ┌──────────▼┐  ┌──▼────────┐  ┌────────────────┐   │ :3204         │ (goal auto-saves, stale bank syncs)
         │aggregator │  │ bureau    │  │ assistant      │   └───────────────┘
         │ :3201     │  │ :3202     │  │ :3203          │
-        │ AA FIU    │  │ credit    │  │ Llama 3.2 1B   │──► calls core's read-only tool API
+        │ AA FIU    │  │ credit    │  │ model from .env│──► calls core's read-only tool API
         │ client +  │  │ report +  │  │ + chat history │    (token names the user)
         │ sandbox   │  │ analysis  │  │ SQLite         │
         └───────────┘  └───────────┘  └────────────────┘
@@ -43,12 +43,12 @@ Ledgerly is a **modular core plus four small services**. The ledger stays one de
 ### Three flows
 
 1. **Link a bank.** core → aggregator `POST /v1/consents` (mobile, AA handle) → aggregator signs a consent request (RS256 detached JWS) → AA returns a handle → user approves at the AA (sandbox: built-in consent screen) → AA notifies the aggregator webhook (signature checked) → core `POST /connections/:id/sync` → aggregator creates a Curve25519 key pair + nonce, requests the FI data, **decrypts** it (ECDH → HKDF → AES-GCM) and returns normalized accounts/transactions → core imports them idempotently by transaction id and checks that its balance equals the bank's.
-2. **Ask the assistant.** core → assistant `POST /v1/chat` → Llama fills a small JSON form (intent, phrases) → code turns phrases into real dates, categories and merchants → assistant calls core's tools → answer rendered from the verified results → both turns saved in `assistant.db`.
+2. **Ask the assistant.** core → assistant `POST /v1/chat` → the model you chose in `.env` (or the built-in rules if none) fills a small JSON form (intent, phrases) → code turns phrases into real dates, categories and merchants → assistant calls core's tools → answer rendered from the verified results → both turns saved in `assistant.db`.
 3. **Auto-save to a goal.** scheduler → core `jobs/run-due` → for each schedule due on or before today (catching up missed dates, max 12) core moves the money in the ledger, once per (schedule, date).
 
 ## Deployment
 
-`deploy/docker-compose.yml` publishes only `core` (plus the aggregator's consent screen on localhost). Two networks: `backend` (internal, no route to the internet) and `edge`. The assistant and scheduler are on `backend` only, so the on-device model physically cannot send data out; core, aggregator and bureau also join `edge` because they must reach banks, the AA and a bureau partner. Every container is read-only with all capabilities dropped and `no-new-privileges`. Secrets come from `deploy/.env` (`INTERNAL_API_SECRET` is required). The Llama model file is mounted read-only from `services/assistant/models`.
+`deploy/docker-compose.yml` publishes only `core` (plus the aggregator's consent screen on localhost). Two networks: `backend` (internal, no route to the internet) and `edge`. The scheduler is on `backend` only. Core, aggregator and bureau also join `edge` because they must reach banks, the AA and a bureau partner. The assistant joins `edge` too so it can reach the model you configure; it refuses any non-local model host unless the operator sets `ALLOW_EXTERNAL_AI=1`, and with no model configured it sends nothing anywhere. Every container is read-only with all capabilities dropped and `no-new-privileges`. Secrets come from `deploy/.env` (`INTERNAL_API_SECRET` is required). No model file ships with or is mounted into the deployment.
 
 **Block `/api/internal/*` at your ingress/reverse proxy.** Those routes require a service token, but they should not be reachable from the internet at all.
 
@@ -58,7 +58,7 @@ Ledgerly is a **modular core plus four small services**. The ledger stays one de
 |---|---|---|
 | Ledger DB | SQLite (WAL), single writer | Move core to Postgres; the data layer is isolated in `app/src/lib/db.ts` and `service.ts` |
 | Chat history | SQLite file owned by the assistant | One assistant replica per history file, or move the store to Postgres to run several |
-| Assistant throughput | One model, requests serialized (about 3–6 s per question on CPU) | More replicas behind a queue, or a GPU build of llama.cpp |
+| Assistant throughput | Bounded by the model you configure (a local Ollama model on CPU takes seconds per question; hosted APIs are usually faster) | Point `ASSISTANT_BASE_URL` at a bigger server or hosted API, or run more assistant replicas |
 | Rate limits | In-memory per process | Redis-backed limiter when core runs more than one replica |
 | Scheduler | One instance | Safe to run two (idempotent), but one is enough |
 
@@ -70,4 +70,4 @@ Ledgerly is a **modular core plus four small services**. The ledger stays one de
 | CIBIL report | **Sandbox only.** CIBIL data is available to member institutions and authorised partners; the `http` provider is a stub for a partner that returns this service's tradeline shape. The sandbox score is clearly labelled and is not a CIBIL score. |
 | UPI payments | Ledgerly **does not move money**. It builds standard `upi://pay` links and QR codes for any UPI app, parses UPI bank narrations, and records payments. Real in-app payments need a PSP/TPAP licence. |
 | Goal auto-debit | In-ledger bookkeeping on the chosen date. It does **not** pull money from a bank account; that needs a bank mandate (UPI AutoPay / e-NACH). |
-| Llama 3.2 1B | Real, on-device, CPU. Used for intent and slot extraction and follow-ups; answer text is template-rendered from verified data by default (see the Intelligence Guide). |
+| Assistant model | **Your choice in `.env`**: none (built-in rules, default), a local Ollama model, any OpenAI-compatible API, or Claude. The model only picks an intent and copies phrases; dates, tool arguments and the answer text come from code and verified data. Hosted models need `ALLOW_EXTERNAL_AI=1` plus a per-user opt-in. |

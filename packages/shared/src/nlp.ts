@@ -1,5 +1,5 @@
 /**
- * Language helpers shared by the offline assistant (core) and the Llama assistant service: relative-date parsing and category synonyms.
+ * Language helpers shared by the offline assistant (core) and the assistant service: relative-date parsing and category synonyms.
  * Dates are civil YYYY-MM-DD strings, so there is no timezone drift.
  */
 const pad = (n: number) => String(n).padStart(2, '0');

@@ -14,7 +14,7 @@ const fakeCore = (log: any[] = []): CoreClient => ({ tools: async () => [], enti
   if (name === 'spending_summary') return { ok: true, result: { currency: 'INR', from: (input as any).from, to: (input as any).to, spent: '₹4,250.00', transactions: 9 } };
   if (name === 'list_subscriptions') return { ok: true, result: { count: 2, monthly_cost_of_subscriptions: '₹1,298.00', subscriptions: [{ merchant: 'Netflix', amount: '₹649.00' }, { merchant: 'Spotify', amount: '₹649.00' }] } };
   return { ok: false, result: { error: 'Unknown tool' } }; } });
-const stub = (plans: object[], composes: string[]): Llm => ({ name: 'stub-llm', plan: async () => plans.shift()!, compose: async () => composes.shift()!, close: async () => {} });
+const stub = (plans: object[], composes: string[]): Llm => ({ name: 'stub-llm', external: false, plan: async () => plans.shift()!, compose: async () => composes.shift()!, close: async () => {} });
 const P = (o: object) => ({ intent: 'help', category: '', merchant: '', period: '', sort: '', count: 0, follow_up: false, ...o });
 
 test('the store keeps conversations per user, survives reopen, prunes and deletes', () => {
@@ -53,7 +53,7 @@ test('chat end to end with a stub model: plan, tools, verified answer, history a
 });
 test('without a model the service still answers using rules, and a failing model falls back', async () => {
   const svc = buildAssistant({ port: 0, secret, dbFile: ':memory:', core: fakeCore(), llm: null }); const r: any = await svc.chat({ id: 1, wid: 1 }, 'what subscriptions am I paying for?'); assert.equal(r.engine, 'rules'); assert.match(r.reply, /Netflix/); assert.equal((await svc.chat({ id: 1, wid: 1 }, 'hello')).reply.startsWith('Hi Asha'), true);
-  const broken: Llm = { name: 'broken', plan: async () => { throw new Error('boom'); }, compose: async () => { throw new Error('boom'); }, close: async () => {} }; const svc2 = buildAssistant({ port: 0, secret, dbFile: ':memory:', core: fakeCore(), llm: broken });
+  const broken: Llm = { name: 'broken', external: false, plan: async () => { throw new Error('boom'); }, compose: async () => { throw new Error('boom'); }, close: async () => {} }; const svc2 = buildAssistant({ port: 0, secret, dbFile: ':memory:', core: fakeCore(), llm: broken });
   const r2: any = await svc2.chat({ id: 1, wid: 1 }, 'what subscriptions am I paying for?'); assert.match(r2.reply, /Netflix/); svc.store.close(); svc2.store.close();
 });
 test('follow-ups keep the previous answer\'s resolved dates and can step back from them', () => {
@@ -63,7 +63,7 @@ test('follow-ups keep the previous answer\'s resolved dates and can step back fr
 });
 
 test('by default the model plans but does not write the answer: facts are rendered from templates', async () => {
-  let composed = 0; const llm: Llm = { name: 'stub', plan: async () => P({ intent: 'subscriptions' }), compose: async () => { composed++; return 'You pay for 7 subscriptions.'; }, close: async () => {} };
+  let composed = 0; const llm: Llm = { name: 'stub', external: false, plan: async () => P({ intent: 'subscriptions' }), compose: async () => { composed++; return 'You pay for 7 subscriptions.'; }, close: async () => {} };
   const svc = buildAssistant({ port: 0, secret, dbFile: ':memory:', core: fakeCore(), llm }); const r: any = await svc.chat({ id: 1, wid: 1 }, 'what do I pay for?'); assert.equal(composed, 0); assert.match(r.reply, /You have \*\*2\*\* subscriptions/); assert.equal(r.engine, 'stub'); svc.store.close();
 });
 

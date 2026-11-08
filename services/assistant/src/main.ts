@@ -5,7 +5,7 @@ import { env } from '../../../packages/shared/src/index.ts';
 import { ConvStore } from './store.ts';
 import { coreClient } from './core.ts';
 import type { CoreClient, Entities, User } from './core.ts';
-import { loadLlama } from './llm.ts';
+import { configFromEnv, loadLlm } from './llm.ts';
 import type { Llm } from './llm.ts';
 import { HELP_TEXT, COMPOSE_SYSTEM, composePrompt, looksLikeAnAnswer, renderFacts, unsupportedNumbers } from './compose.ts';
 import { PLAN_SCHEMA, PLAN_SYSTEM, guard, normalizePlan, planPrompt, periodLabel, toCalls } from './planner.ts';
@@ -34,7 +34,7 @@ export function buildAssistant(o: { port: number; secret: string; dbFile: string
       await Promise.all(calls.map(async (c) => { const r = await o.core.run(u, c.name, c.input); results.push({ name: c.name, result: r.result }); }));
       const facts = results.length === 1 ? results[0].result : results; const when = periodLabel(q, final, ent.today); const intro = final.intent === 'spending' || final.intent === 'income' || final.intent === 'transactions' ? `Period: ${when}.` : '';
       const fallback = renderFacts(results, intro, final.intent); reply = fallback;
-      // The model's one-sentence summary is opt-in: a 1B model can read a number correctly yet describe it wrongly, and for money the verified, template-rendered facts are the safer default.
+      // The model's one-sentence summary is opt-in: a model can read a number correctly yet describe it wrongly, and for money the verified, template-rendered facts are the safer default.
       if (o.llm && o.headline && !JSON.stringify(facts).includes('"error"')) {
         try { const t = (await o.llm.compose(COMPOSE_SYSTEM, composePrompt(q, facts, [], intro))).trim(); const bad = unsupportedNumbers(t, facts); if (t && !bad.length && looksLikeAnAnswer(t)) reply = `${t}\n\n${fallback}`; else verified = false; } catch { verified = false; }
       }
@@ -43,7 +43,7 @@ export function buildAssistant(o: { port: number; secret: string; dbFile: string
     return { conversation_id: id, reply, engine, tools_used: results.map((r) => r.name), intent: final.intent, verified_numbers: verified };
   }
   const routes: Route[] = [
-    { method: 'GET', path: '/v1/status', handler: () => ({ llm: o.llm?.name ?? null, privacy: 'All inference runs inside this service; no data is sent to a third party.' }) },
+    { method: 'GET', path: '/v1/status', handler: () => ({ llm: o.llm?.name ?? null, external: !!o.llm?.external, privacy: !o.llm ? 'No model is configured: answers come from built-in rules and nothing leaves this deployment.' : o.llm.external ? `Each question is sent to the configured model host to be interpreted${o.headline ? ', together with the figures used for the answer' : ''}. Your ledger stays here.` : 'The model runs on a host you control; no data is sent to a third party.' }) },
     { method: 'POST', path: '/v1/chat', handler: (c) => chat(user(c), String(c.body.message ?? ''), c.body.conversation_id ? String(c.body.conversation_id) : undefined) },
     { method: 'GET', path: '/v1/conversations', handler: (c) => ({ items: store.list(user(c).id) }) },
     { method: 'GET', path: '/v1/conversations/:id', handler: (c) => { const m = store.messages(user(c).id, c.params[0]); if (!m) throw new HttpError(404, 'not_found', 'Conversation not found'); return { id: c.params[0], messages: m }; } },
@@ -55,8 +55,9 @@ export function buildAssistant(o: { port: number; secret: string; dbFile: string
   return { ...svc, store, chat };
 }
 if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
-  const secret = env('INTERNAL_API_SECRET'); const modelPath = env('LLAMA_MODEL_PATH', './models/Llama-3.2-1B-Instruct-Q4_K_M.gguf');
-  const llm = process.env.LLM_DISABLED === '1' ? null : await loadLlama({ modelPath, threads: process.env.LLAMA_THREADS ? Number(process.env.LLAMA_THREADS) : undefined }).catch((e) => { console.error(JSON.stringify({ level: 'error', service: 'assistant', msg: 'model not loaded, running rules-only', err: (e as Error).message })); return null; });
+  const secret = env('INTERNAL_API_SECRET'); const { cfg, problem } = configFromEnv(process.env);
+  if (problem) console.error(JSON.stringify({ level: 'error', service: 'assistant', msg: 'model not configured, running rules-only', err: problem }));
+  const llm = cfg ? loadLlm(cfg) : null; console.log(JSON.stringify({ level: 'info', service: 'assistant', msg: llm ? 'model configured' : 'no model configured, rules-only', model: llm?.name ?? null, external: !!llm?.external }));
   const svc = buildAssistant({ port: Number(env('PORT', '3203')), secret, dbFile: env('ASSISTANT_DB', './data/assistant.db'), core: coreClient(env('CORE_URL', 'http://127.0.0.1:3100'), secret), llm, retentionDays: Number(env('RETENTION_DAYS', '90')), headline: process.env.ASSISTANT_LLM_HEADLINE === '1' });
   svc.installSignals(); svc.listen();
 }

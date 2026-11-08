@@ -1,4 +1,4 @@
-# End-to-end smoke test against a RUNNING stack (npm run dev:all -- --prod): registers a user, links sandbox banks, syncs, adds a card, schedules a goal, fetches a sample credit report and chats with the on-device model.
+# End-to-end smoke test against a RUNNING stack (npm run dev:all -- --prod): registers a user, links sandbox banks, syncs, adds a card, schedules a goal, fetches a sample credit report and chats with the assistant (set ASSISTANT_PROVIDER/ASSISTANT_MODEL to test a model; default rules).
 # Usage: python3 scripts/e2e-smoke.py
 import json, urllib.request, urllib.parse, http.cookiejar, time, re, sys
 jar = http.cookiejar.CookieJar(); op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
@@ -53,10 +53,11 @@ s, goals = call('GET', '/goals'); gv = [x for x in goals if x['id'] == gid][0]; 
 s, r = call('POST', '/credit/fetch', {'name': 'Asha Verma', 'dob': '1990-05-17', 'pan': 'ABCPE1234F', 'mobile': '9876543210', 'consent': True}); ok('credit report fetched via bureau service', s == 200, str(r)[:100])
 s, cr = call('GET', '/credit'); ok('score present, PAN not stored', 300 <= cr['latest']['score']['value'] <= 900 and 'ABCPE' not in json.dumps(cr), f"score={cr['latest']['score']['value']} sample={cr['latest']['sample']}")
 s, r = call('POST', '/credit/fetch', {'name': 'Asha Verma', 'dob': '1990-05-17', 'pan': 'ABCPE1234F', 'mobile': '9876543210', 'consent': False}); ok('no consent, no report', s == 400)
-# --- assistant on the local Llama ---
-s, st = call('GET', '/chat/status'); ok('assistant status: on-device Llama', st['engine'] == 'llama-local' and st['external_ai'] is False, str(st)[:120])
+# --- assistant (whatever ASSISTANT_PROVIDER selects: rules, ollama or openai) ---
+s, st = call('GET', '/chat/status'); print('    assistant provider:', st['provider'], '| engine:', st['engine'], '| model:', st.get('model'))
+ok('assistant status reports provider and engine', st['provider'] in ('service', 'rules', 'claude') and st['engine'] in ('rules', 'model', 'claude'), str(st)[:160])
 t0 = time.time(); s, a = call('POST', '/chat', {'message': 'How many UPI payments did I make this month?'}); print('   ', a.get('reply', a)[:240].replace('\n', ' | '), f"[{a.get('engine')} {time.time()-t0:.1f}s tools={a.get('tools_used')}]")
-ok('chat answered by llama with tools', s == 200 and a['engine'].startswith('llama') and a['tools_used'], '')
+ok('chat answered with tools', s == 200 and a['tools_used'], str(a.get('engine')))
 t0 = time.time(); s, b = call('POST', '/chat', {'message': 'and what is my credit score?', 'conversation_id': a['conversation_id']}); print('   ', b['reply'][:200].replace('\n', ' | '), f"[{time.time()-t0:.1f}s tools={b['tools_used']}]")
 ok('credit score question routed to credit_report', 'credit_report' in b['tools_used'])
 s, cv = call('GET', '/chat/conversations'); ok('history saved in the assistant SQLite', len(cv['items']) == 1 and cv['items'][0]['messages'] == 4, str(cv['items'][0]))

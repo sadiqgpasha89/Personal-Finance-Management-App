@@ -1,6 +1,6 @@
 # Production-style deployment. Only `core` is published; every other service lives on the private network.
 #   cp deploy/.env.example deploy/.env   (set INTERNAL_API_SECRET and friends)
-#   npm run model:download               (puts the Llama GGUF in services/assistant/models)
+#   (optional) pick a model for the assistant in deploy/.env: ASSISTANT_PROVIDER / ASSISTANT_MODEL / ... (default: built-in rules)
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up --build
 name: ledgerly
 x-common: &common { restart: unless-stopped, networks: [backend], read_only: true, tmpfs: [/tmp], security_opt: ["no-new-privileges:true"], cap_drop: [ALL] }
@@ -13,6 +13,10 @@ services:
     environment: &env
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET (32+ random chars)}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3100}
+      ASSISTANT_PROVIDER: ${ASSISTANT_PROVIDER:-}   # core needs it to know whether to use the assistant service
+      ALLOW_EXTERNAL_AI: ${ALLOW_EXTERNAL_AI:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LEDGERLY_CHAT_MODEL: ${LEDGERLY_CHAT_MODEL:-}
       AGGREGATOR_URL: http://aggregator:3201
       BUREAU_URL: http://bureau:3202
       ASSISTANT_URL: http://assistant:3203
@@ -33,13 +37,15 @@ services:
   assistant:
     <<: *common
     build: { context: .., dockerfile: deploy/Dockerfile.assistant }
-    environment: { INTERNAL_API_SECRET: "${INTERNAL_API_SECRET}", PORT: "3203", CORE_URL: "http://core:3100", RETENTION_DAYS: "${CHAT_RETENTION_DAYS:-90}" }
-    volumes: [assistant-data:/data, "../services/assistant/models:/models:ro"]
-    deploy: { resources: { limits: { memory: 2g } } }
+    networks: [backend, edge]            # edge only matters if the model is hosted or runs on the Docker host; the service refuses non-local hosts unless ALLOW_EXTERNAL_AI=1
+    extra_hosts: ["host.docker.internal:host-gateway"]   # lets ASSISTANT_BASE_URL=http://host.docker.internal:11434/v1 reach Ollama on the host
+    environment: { INTERNAL_API_SECRET: "${INTERNAL_API_SECRET}", PORT: "3203", CORE_URL: "http://core:3100", RETENTION_DAYS: "${CHAT_RETENTION_DAYS:-90}", ASSISTANT_PROVIDER: "${ASSISTANT_PROVIDER:-}", ASSISTANT_MODEL: "${ASSISTANT_MODEL:-}", ASSISTANT_BASE_URL: "${ASSISTANT_BASE_URL:-}", ASSISTANT_API_KEY: "${ASSISTANT_API_KEY:-}", ALLOW_EXTERNAL_AI: "${ALLOW_EXTERNAL_AI:-}", ASSISTANT_LLM_HEADLINE: "${ASSISTANT_LLM_HEADLINE:-}" }
+    volumes: [assistant-data:/data]
+    deploy: { resources: { limits: { memory: 256m } } }
   scheduler:
     <<: *common
     build: { context: .., dockerfile: deploy/Dockerfile.service, args: { SERVICE: scheduler } }
     environment: { INTERNAL_API_SECRET: "${INTERNAL_API_SECRET}", PORT: "3204", CORE_URL: "http://core:3100", SCHEDULER_INTERVAL_S: "${SCHEDULER_INTERVAL_S:-300}" }
-# `backend` has no route to the internet. The assistant and scheduler live only there, so the on-device model cannot send anything out.
+# `backend` has no route to the internet. The scheduler lives only there. The assistant also joins `edge` so it can reach the model you configure; with no model configured, or a local one, nothing is sent out.
 networks: { backend: { internal: true }, edge: {} }
 volumes: { core-data: {}, aggregator-data: {}, assistant-data: {} }

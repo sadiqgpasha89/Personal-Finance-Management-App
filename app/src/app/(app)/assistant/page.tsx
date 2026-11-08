@@ -29,7 +29,7 @@ export default function Assistant() {
   const s = status.data; const items = convs.data?.items ?? [];
   return <>
     <PageHeader title="Assistant" sub="Ask about your transactions, subscriptions, cards, UPI, credit score and more in plain language." actions={<div className="flex gap-2"><button className="btn md:hidden" onClick={() => setShowList(!showList)} aria-expanded={showList}>History</button><button className="btn" onClick={fresh}>New chat</button></div>} />
-    {s && <div className="card mb-3 text-sm" role="status">{s.engine === 'llama-local' ? <>🔒 Running <strong>Llama 3.2 1B</strong> on this server. Your questions, data and chat history never leave it.</> : <>⚪ Using built-in rules. {s.note}</>}</div>}
+    {s && <div className="card mb-3 text-sm" role="status">{s.engine === 'model' ? (s.on_device ? <>🔒 Using <strong>{s.model}</strong> on a host you control. Your questions, data and chat history never go to a third party.</> : <>☁️ Using <strong>{s.model}</strong>. {s.note}</>) : s.engine === 'claude' ? <>☁️ Using <strong>{s.model}</strong>. {s.note}</> : <>⚪ Using built-in rules. {s.note}</>}</div>}
     <div className="grid md:grid-cols-[14rem_1fr] gap-4">
       <aside className={`card !p-2 max-h-[60vh] overflow-auto ${showList ? '' : 'hidden'} md:block`} aria-label="Chat history">
         <p className="text-xs text-mute px-2 py-1">Saved on this server</p>
@@ -43,8 +43,8 @@ export default function Assistant() {
           {msgs.map((m, i) => <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : ''}`}>
             <div className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-sm ${m.role === 'user' ? 'bg-brand text-white' : m.error ? 'border border-bad/40 text-bad' : 'bg-line/40'}`}>
               {m.role === 'user' ? m.content : <Rich text={m.content} />}
-              {m.role === 'assistant' && !m.error && <p className="mt-1.5 text-[11px] text-mute">{m.engine && m.engine !== 'rules' ? (m.engine.startsWith('llama') ? 'Llama 3.2 1B (on device)' : m.engine === 'ledgerly-local' ? 'Built-in rules' : m.engine) : 'Built-in rules'}{!!m.tools?.length && ` · looked at ${m.tools.map((t) => LABEL[t] ?? t).join(', ')}`}{m.note && ` · ${m.note}`}</p>}</div></div>)}
-          {busy && <div className="text-sm text-mute" aria-busy="true">Thinking… (the on-device model takes a few seconds)</div>}
+              {m.role === 'assistant' && !m.error && <p className="mt-1.5 text-[11px] text-mute">{m.engine && m.engine !== 'rules' ? (m.engine === 'ledgerly-local' ? 'Built-in rules' : m.engine) : 'Built-in rules'}{!!m.tools?.length && ` · looked at ${m.tools.map((t) => LABEL[t] ?? t).join(', ')}`}{m.note && ` · ${m.note}`}</p>}</div></div>)}
+          {busy && <div className="text-sm text-mute" aria-busy="true">Thinking… (a model may take a few seconds)</div>}
           <div ref={end} /></div>
         <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); send(text); }}>
           <label htmlFor="chat-in" className="sr-only">Ask a question about your finances</label>

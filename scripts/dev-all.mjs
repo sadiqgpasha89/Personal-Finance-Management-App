@@ -1,6 +1,8 @@
 // Starts core + every service for local development, with prefixed logs. Ctrl+C stops everything.
 import { spawn } from 'node:child_process'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Settings (notably the assistant's model) come from a .env file in the repo root; real environment variables win over it.
+try { process.loadEnvFile(path.join(root, '.env')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 const secret = process.env.INTERNAL_API_SECRET ?? 'dev-only-internal-secret-change-me';
 const base = { ...process.env, INTERNAL_API_SECRET: secret, NODE_ENV: process.env.NODE_ENV ?? 'development' };
 const svc = (name, dir, env, cmd = ['node', 'src/main.ts']) => ({ name, cwd: path.join(root, dir), cmd, env: { ...base, ...env } });

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ledgerly – Personal Finance Management App</title>
-<meta name="description" content="Ledgerly is a personal finance app for India and beyond: accounts, cards, UPI, budgets, goals, bills, debt, net worth, credit score, bank linking via Account Aggregator, and an on-device AI assistant.">
+<meta name="description" content="Ledgerly is a personal finance app for India and beyond: accounts, cards, UPI, budgets, goals, bills, debt, net worth, credit score, bank linking via Account Aggregator, and an AI assistant with the model of your choice.">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <style>
   :root {
@@ -78,6 +78,7 @@
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
       <a href="#architecture">Architecture</a>
+      <a href="#models">Models</a>
       <a href="#run">Run it</a>
     </nav>
     <a class="btn" href="https://github.com/sadiqgpasha89/Personal-Finance-Management-App">GitHub</a>
@@ -136,7 +137,7 @@
       <div class="card"><div class="ic" aria-hidden="true">🔗</div><h3>Bank linking (Account Aggregator)</h3><p>Link banks through the RBI Account Aggregator framework with consent-based, encrypted data fetch.</p></div>
       <div class="card"><div class="ic" aria-hidden="true">⭐</div><h3>Credit score</h3><p>Credit report and analysis, clearly labelled when running against the sandbox provider.</p></div>
       <div class="card"><div class="ic" aria-hidden="true">🎁</div><h3>Offers</h3><p>Rule-based offer matching against your own history, showing the evidence for every match. Nothing leaves the app.</p></div>
-      <div class="card"><div class="ic" aria-hidden="true">🤖</div><h3>On-device AI assistant</h3><p>Ask about spending, bills, budgets or debts in plain language. Llama 3.2 1B runs locally, and every number comes from your verified ledger data.</p></div>
+      <div class="card"><div class="ic" aria-hidden="true">🤖</div><h3>AI assistant, your model</h3><p>Ask about spending, bills, budgets or debts in plain language. Pick the model in <code>.env</code> (a local Ollama model, any OpenAI-compatible API, Claude, or none). Every number still comes from your verified ledger data.</p></div>
     </div>
   </section>
 
@@ -162,13 +163,13 @@
       ┌──────────────┼───────────────┐
       ▼              ▼               ▼
  aggregator :3201  bureau :3202   assistant :3203
- Account Aggregator credit report  Llama 3.2 1B (llama.cpp)
+ Account Aggregator credit report  model from .env
  client + sandbox  + analysis      + chat history
 
  scheduler :3204 ──▶ core   (goal auto-saves, stale bank syncs)</pre>
     </div>
     <div class="grid" style="margin-top:16px">
-      <div class="card"><h3>Privacy by design</h3><p>The assistant and scheduler run on a network with no route to the internet, so the on-device model cannot send data out.</p></div>
+      <div class="card"><h3>Privacy by design</h3><p>With no model configured nothing leaves your server. Hosted models are refused unless the operator sets <code>ALLOW_EXTERNAL_AI=1</code>, and each user must opt in.</p></div>
       <div class="card"><h3>Failure isolation</h3><p>The core keeps working if any service is down, and the assistant falls back to built-in rules.</p></div>
       <div class="card"><h3>Hardened containers</h3><p>Read-only containers, all capabilities dropped, per-service audience-bound tokens.</p></div>
     </div>
@@ -185,10 +186,29 @@
         <tr><td>Credit report</td><td><span class="tag sbx">Sandbox</span></td><td>Clearly labelled, and not a CIBIL score.</td></tr>
         <tr><td>UPI</td><td><span class="tag real">Links only</span></td><td>Builds <code>upi://pay</code> links and QR codes. Ledgerly does not move money.</td></tr>
         <tr><td>Goal auto-save</td><td><span class="tag real">Bookkeeping</span></td><td>Moves money inside the ledger. It does not debit a bank account.</td></tr>
-        <tr><td>Llama 3.2 1B assistant</td><td><span class="tag real">Real</span></td><td>Runs on-device on CPU for intent extraction. Answers are rendered from verified data.</td></tr>
+        <tr><td>Assistant model</td><td><span class="tag real">Your choice</span></td><td>Set in <code>.env</code>: none (built-in rules), Ollama, any OpenAI-compatible API, or Claude. The model only picks an intent; answers are rendered from verified data.</td></tr>
       </tbody>
     </table>
     </div>
+  </section>
+
+  <section id="models">
+    <h2>Choose your assistant's model</h2>
+    <p class="sub">The assistant works with no model at all. To use one, set it in <code>.env</code>. No model is bundled or downloaded by the app.</p>
+    <div class="tbl">
+    <table>
+      <thead><tr><th><code>ASSISTANT_PROVIDER</code></th><th>Uses</th><th>Also set</th></tr></thead>
+      <tbody>
+        <tr><td><em>unset</em></td><td>Built-in rules, no model. Nothing leaves your machine.</td><td></td></tr>
+        <tr><td><code>ollama</code></td><td>A local model served by Ollama</td><td><code>ASSISTANT_MODEL</code></td></tr>
+        <tr><td><code>openai</code></td><td>Any OpenAI-compatible API: OpenAI, LM Studio, vLLM, OpenRouter, Groq and more</td><td><code>ASSISTANT_MODEL</code>, <code>ASSISTANT_API_KEY</code>, <code>ASSISTANT_BASE_URL</code>, <code>ALLOW_EXTERNAL_AI=1</code> if hosted</td></tr>
+        <tr><td><code>anthropic</code></td><td>Claude, called by the core app</td><td><code>ANTHROPIC_API_KEY</code>, <code>ALLOW_EXTERNAL_AI=1</code></td></tr>
+      </tbody>
+    </table>
+    </div>
+<pre><code># .env
+ASSISTANT_PROVIDER=ollama
+ASSISTANT_MODEL=qwen2.5:7b</code></pre>
   </section>
 
   <section id="run">
@@ -197,9 +217,9 @@
 <pre><code>git clone https://github.com/sadiqgpasha89/Personal-Finance-Management-App.git
 cd Personal-Finance-Management-App
 
-(cd app &amp;&amp; npm install) &amp;&amp; (cd services/assistant &amp;&amp; npm install)
-npm run model:download      # Llama 3.2 1B, ~0.8 GB
+(cd app &amp;&amp; npm install)
 (cd app &amp;&amp; npm run build)
+cp .env.example .env        # optional: choose the assistant's model here
 npm run dev:all -- --prod   # core :3100 + services :3201-3204</code></pre>
     <p>Open <code>http://localhost:3100</code>, register, load the demo data, then try <strong>Bank links</strong>, <strong>Cards</strong>, <strong>UPI</strong>, <strong>Credit score</strong> and the <strong>Assistant</strong>.</p>
     <p style="margin-top:20px">
@@ -214,8 +234,7 @@ npm run dev:all -- --prod   # core :3100 + services :3201-3204</code></pre>
 
 <footer>
   <div class="wrap">
-    <p>Ledgerly by <a href="https://github.com/sadiqgpasha89">sadiqgpasha89</a>. Built with Next.js, SQLite and Llama.</p>
-    <p>Llama 3.2 is used under the <a href="https://www.llama.com/llama3_2/license/">Llama 3.2 Community License</a>. <strong>Built with Llama.</strong></p>
+    <p>Ledgerly by <a href="https://github.com/sadiqgpasha89">sadiqgpasha89</a>. Built with Next.js and SQLite.</p>
   </div>
 </footer>
 
