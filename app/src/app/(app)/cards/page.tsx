@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { api, ApiFail, fromMinor, invalidate, toMinor, useApi, useSession } from '@/lib/client';
-import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, Progress, Stat, useToast } from '@/components/ui';
+import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, Progress, Stat, useToast, Gate } from '@/components/ui';
 
 const KINDS: [string, string][] = [['credit', 'Credit card'], ['debit', 'Debit card'], ['prepaid', 'Prepaid / wallet card'], ['forex', 'Forex card']];
 const NETWORKS = ['visa', 'mastercard', 'rupay', 'amex', 'diners', 'other'];
@@ -13,7 +13,7 @@ export default function Cards() {
   if (error) return <ErrorBox msg={error} retry={reload} />; if (!data) return <Loading />;
   const s = data.summary;
   return <>
-    <PageHeader title="Cards" sub="Debit, credit and prepaid cards: limits, spending, due dates and expiry. Only the last 4 digits are ever stored." actions={<button className="btn btn-primary" onClick={() => setEdit({})}>+ Add card</button>} />
+    <PageHeader title="Cards" sub="Debit, credit and prepaid cards: limits, spending, due dates and expiry. Only the last 4 digits are ever stored." actions={<Gate><button className="btn btn-primary" onClick={() => setEdit({})}>+ Add card</button></Gate>} />
     {!data.items.length ? <Empty title="No cards yet" body="Add a card to see spending per card, credit utilization, payment due dates and annual-fee progress." action={<button className="btn btn-primary" onClick={() => setEdit({})}>Add a card</button>} /> : <>
       <div className="grid sm:grid-cols-3 gap-3 mb-4">
         <Stat label="Active cards">{s.active}</Stat>

@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { api, ApiFail, fromMinor, invalidate, toMinor, useApi, useSession } from '@/lib/client';
-import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, Progress, Stat, useToast } from '@/components/ui';
+import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, Progress, Stat, useToast, Gate } from '@/components/ui';
 
 const RO: Record<string, string> = { none: 'No rollover', surplus: 'Carry surplus', both: 'Carry surplus & overspend', reset: 'Reset monthly' };
 export default function Budgets() {
@@ -13,7 +13,7 @@ export default function Budgets() {
   const unbudgeted = cats.data.filter((c) => c.kind === 'expense' && !data.lines.some((l: any) => l.category_id === c.id));
   return (
     <>
-      <PageHeader title="Budgets" sub={`${data.period.start} → ${data.period.end}`} actions={<><button className="btn" onClick={() => shift(-1)} aria-label="Previous period">‹</button><button className="btn" onClick={() => shift(1)} aria-label="Next period">›</button><button className="btn" onClick={() => setTpl(true)}>Templates</button><button className="btn btn-primary" onClick={() => setEdit({})}>+ Budget line</button></>} />
+      <PageHeader title="Budgets" sub={`${data.period.start} → ${data.period.end}`} actions={<><button className="btn" onClick={() => shift(-1)} aria-label="Previous period">‹</button><button className="btn" onClick={() => shift(1)} aria-label="Next period">›</button><Gate><button className="btn" onClick={() => setTpl(true)}>Templates</button><button className="btn btn-primary" onClick={() => setEdit({})}>+ Budget line</button></Gate></>} />
       <div className="grid grid-cols-3 gap-3 mb-4"><Stat label="Budgeted"><Money v={t.budgeted} /></Stat><Stat label="Spent"><Money v={t.spent} /></Stat><Stat label={t.left >= 0 ? 'Left to spend' : 'Over budget'}><Money v={Math.abs(t.left)} className={t.left < 0 ? 'text-warn' : 'text-good'} /></Stat></div>
       {!data.lines.length ? <Empty title="No budget yet" body="Use a template like 50/30/20 for a quick start, or add budget lines category by category." action={<button className="btn btn-primary" onClick={() => setTpl(true)}>Choose a template</button>} /> : Object.entries(groups).map(([g, ls]) => (
         <section key={g} className="mb-5"><h2 className="text-sm font-medium text-mute mb-2">{g}</h2><div className="card divide-y divide-line !p-0">{ls.map((l: any) => (

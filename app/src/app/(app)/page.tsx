@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, invalidate, useApi, useSession } from '@/lib/client';
-import { CHART, Empty, ErrorBox, Loading, Money, PageHeader, Stat, axis, grid } from '@/components/ui';
+import { CHART, Empty, ErrorBox, Loading, Money, PageHeader, Stat, axis, grid, Gate } from '@/components/ui';
 
 export default function Dashboard() {
   const { data: d, error, reload, loading } = useApi<any>('/dashboard'); const { fmt } = useSession(); const [busy, setBusy] = useState(false);
@@ -22,7 +22,7 @@ export default function Dashboard() {
   const s = d.safe; const pieData = d.categories.categories.slice(0, 7);
   return (
     <>
-      <PageHeader title="Dashboard" sub={`Budget period ${d.period.start} → ${d.period.end}`} actions={<Link className="btn btn-primary" href="/transactions?new=1">+ Add transaction</Link>} />
+      <PageHeader title="Dashboard" sub={`Budget period ${d.period.start} → ${d.period.end}`} actions={<Gate hide><Link className="btn btn-primary" href="/transactions?new=1">+ Add transaction</Link></Gate>} />
       <div className="card mb-4 bg-brand/5 border-brand/30">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div><p className="text-sm text-mute">Safe to spend until {s.until}</p><p className={`text-4xl font-semibold num mt-1 ${s.value < 0 ? 'text-warn' : 'text-brand'}`}>{s.value < 0 ? <>Over by <Money v={-s.value} /></> : <Money v={s.value} />}</p>

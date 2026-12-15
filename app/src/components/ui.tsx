@@ -1,15 +1,21 @@
 'use client';
 import { ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { useSession } from '@/lib/client';
+import { useCan, useSession } from '@/lib/client';
+import type { Perm } from '@/lib/permissions';
 
 export function Money({ v, cur, sign, className = '', colored }: { v: number; cur?: string; sign?: boolean; className?: string; colored?: boolean }) {
   const { fmt } = useSession();
   return <span className={`num ${colored ? (v < 0 ? 'text-bad' : v > 0 ? 'text-good' : '') : ''} ${className}`}>{fmt(v, cur, { sign })}</span>;
 }
+/** Disables (or hides) the controls inside it for members whose role may not use this class of action. The server still refuses the request. */
+export function Gate({ perm = 'write', hide, children }: { perm?: Perm; hide?: boolean; children: ReactNode }) {
+  const ok = useCan(perm); if (ok) return <>{children}</>; if (hide) return null;
+  return <fieldset disabled title="Read-only access" className="contents">{children}</fieldset>;
+}
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
   return <div className="flex flex-wrap items-end justify-between gap-3 mb-5"><div><h1 className="text-2xl font-semibold tracking-tight">{title}</h1>{sub && <p className="text-sm text-mute mt-0.5">{sub}</p>}</div><div className="flex gap-2 flex-wrap">{actions}</div></div>;
 }
-export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
+export function Modal({ open, onClose, title, children, wide, perm = 'write' }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean; perm?: Perm }) {
   const ref = useRef<HTMLDivElement>(null); const tid = useId();
   useEffect(() => {
     if (!open) return; const prev = document.activeElement as HTMLElement | null;
@@ -20,7 +26,7 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
   if (!open) return null;
   return <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={tid} className={`bg-card border border-line rounded-t-2xl sm:rounded-2xl w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'} max-h-[92vh] overflow-auto p-5`}>
-      <div className="flex items-center justify-between mb-4"><h2 id={tid} className="text-lg font-semibold">{title}</h2><button className="btn !px-2 !py-1 min-h-0" onClick={onClose} aria-label="Close">✕</button></div>{children}</div></div>;
+      <div className="flex items-center justify-between mb-4"><h2 id={tid} className="text-lg font-semibold">{title}</h2><button className="btn !px-2 !py-1 min-h-0" onClick={onClose} aria-label="Close">✕</button></div><Gate perm={perm}>{children}</Gate></div></div>;
 }
 export function Field({ label, error, children, hint }: { label: string; error?: string; children: ReactNode; hint?: string }) {
   return <label className="block mb-3"><span className="label">{label}</span>{children}{hint && !error && <span className="block text-xs text-mute mt-1">{hint}</span>}{error && <span role="alert" className="block text-xs text-bad mt-1">{error}</span>}</label>;

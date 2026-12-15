@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { api, ApiFail, fromMinor, invalidate, toMinor, useApi, useSession } from '@/lib/client';
-import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, useToast } from '@/components/ui';
+import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, useToast, Gate } from '@/components/ui';
 
 const TYPES: [string, string][] = [['checking', 'Checking'], ['savings', 'Savings'], ['cash', 'Cash'], ['credit_card', 'Credit card'], ['loan', 'Loan'], ['wallet', 'Wallet'], ['investment', 'Investment']];
 export default function Accounts() {
@@ -12,7 +12,7 @@ export default function Accounts() {
   const total = act.reduce((x, a) => x + a.balance_base, 0);
   return (
     <>
-      <PageHeader title="Accounts" sub={<>Total across accounts: <Money v={total} /></>} actions={<button className="btn btn-primary" onClick={() => setEdit('new')}>+ Add account</button>} />
+      <PageHeader title="Accounts" sub={<>Total across accounts: <Money v={total} /></>} actions={<Gate><button className="btn btn-primary" onClick={() => setEdit('new')}>+ Add account</button></Gate>} />
       {!data.length ? <Empty title="No accounts yet" body="Add a checking, savings, cash, or credit card account to start tracking." action={<button className="btn btn-primary" onClick={() => setEdit('new')}>Add account</button>} /> : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{act.map((a) => (
           <div key={a.id} className="card">

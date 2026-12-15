@@ -1,14 +1,14 @@
 'use client';
 import { useState } from 'react';
 import { api, ApiFail, fromMinor, invalidate, toMinor, todayStr, useApi } from '@/lib/client';
-import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, Progress, useToast } from '@/components/ui';
+import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, Progress, useToast, Gate } from '@/components/ui';
 
 const TYPES = [['emergency', 'Emergency fund'], ['vacation', 'Vacation'], ['down_payment', 'Down payment'], ['retirement', 'Retirement'], ['custom', 'Custom']];
 export default function Goals() {
   const { data, error, reload } = useApi<any[]>('/goals'); const accts = useApi<any[]>('/accounts'); const [edit, setEdit] = useState<any>(null); const [contrib, setContrib] = useState<any>(null); const [sched, setSched] = useState<any>(null); const toast = useToast();
   if (error) return <ErrorBox msg={error} retry={reload} />; if (!data) return <Loading />;
   return <>
-    <PageHeader title="Goals" sub="Know exactly how much to put aside each month." actions={<button className="btn btn-primary" onClick={() => setEdit({})}>+ New goal</button>} />
+    <PageHeader title="Goals" sub="Know exactly how much to put aside each month." actions={<Gate><button className="btn btn-primary" onClick={() => setEdit({})}>+ New goal</button></Gate>} />
     {!data.length ? <Empty title="No goals yet" body="Create a goal like an emergency fund or a trip. We'll calculate the monthly amount needed." action={<button className="btn btn-primary" onClick={() => setEdit({})}>Create goal</button>} /> :
       <div className="grid md:grid-cols-2 gap-4">{data.map((g) => (
         <div key={g.id} className="card"><div className="flex justify-between"><div><p className="font-medium">{g.name}</p><p className="text-xs text-mute">{TYPES.find((t) => t[0] === g.type)?.[1]}{g.target_date && ` · by ${g.target_date}`}{g.linked_account_id && ' · linked account'}</p></div><button className="text-xs text-mute underline" onClick={() => setEdit(g)}>Edit</button></div>

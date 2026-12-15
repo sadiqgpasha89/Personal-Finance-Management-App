@@ -42,6 +42,24 @@ Ledgerly is a **modular core plus four small services**. The ledger stays one de
 - **Health.** Every service exposes `/healthz` and `/readyz`; compose healthchecks use them.
 - **Failure isolation.** Core keeps working if any service is down: bank links and credit show a clear "service not running" message, the assistant falls back to built-in rules, and the scheduler's absence only delays auto-saves (core also runs due schedules whenever the Goals page or dashboard loads).
 
+### Roles and permissions
+
+Workspace members have one of three roles: `owner`, `editor`, `viewer`. What each may do is defined once, in `app/src/lib/permissions.ts`, as a small set of permission *classes*. Every API route names its class when it is registered (`route('POST', '/goals', 'write', handler)`), and the dispatcher checks the class **before it reads the request body or runs the handler**. A route with no valid class throws when the module loads, so a route cannot be added without deciding who may use it.
+
+| Class | owner | editor | viewer | Used for |
+|---|---|---|---|---|
+| `public` | yes | yes | yes | register, login, logout, `GET /me` (no session needed) |
+| `read` | yes | yes | yes | every `GET` of workspace data and reports |
+| `compute` | yes | yes | yes | `POST` routes that only calculate from the request and store nothing (import preview, UPI parse/link, debt plan) |
+| `self` | yes | yes | yes | a member's own assistant chat history and deleting their own account |
+| `profile` | yes | yes | no | your own profile and privacy/consent preferences |
+| `write` | yes | yes | no | accounts, transactions, categories, budgets, rules, goals, bills, cards, UPI, imports, bank links, credit, notifications, offers, exchange rates |
+| `owner` | yes | no | no | workspace settings (name, base currency, month start, privacy mode, onboarding) |
+
+Roles decide *what kind* of action is allowed; ownership decides *whose data*. Every query is scoped to the active workspace (`owned()` / `workspace_id = c.wid`), so an editor of one workspace cannot read or change another workspace's rows even by guessing ids. Unknown roles and unknown classes are denied. Changes to the matrix go in `permissions.ts`; the tests in `permissions.test.ts` send every registered mutating route as a viewer and assert `403` plus unchanged data, assert the explicit list of non-write `POST` routes, and check cross-workspace ids. The web UI disables or hides controls the server would refuse (`Gate`, `useCan`), but that is a convenience, not a security control.
+
+Known limits: `GET /goals`, `/dashboard` and `/notifications` run idempotent system maintenance (due goal schedules, notification generation, net-worth snapshots) whatever the caller's role; they take no caller input. Exchange rates are still one global table shared by all workspaces (editors can write it today); governance and per-workspace scoping are tracked in issue #6. There is no member-invite route yet, so editors and viewers are created by an operator; the matrix applies as soon as they exist.
+
 ### Three flows
 
 1. **Link a bank.** core → aggregator `POST /v1/consents` (mobile, AA handle) → aggregator signs a consent request (RS256 detached JWS) → AA returns a handle → user approves at the AA (sandbox: built-in consent screen) → AA notifies the aggregator webhook (signature checked) → core `POST /connections/:id/sync` → aggregator creates a Curve25519 key pair + nonce, requests the FI data, **decrypts** it (ECDH → HKDF → AES-GCM) and returns normalized accounts/transactions → core imports them idempotently by transaction id and checks that its balance equals the bank's.
