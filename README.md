@@ -50,5 +50,7 @@ Safety rails: a hosted model is refused unless `ALLOW_EXTERNAL_AI=1`, each user 
 
 Tests: `npm run test:all` (shared + 4 services with `node --test`, core with Vitest). With the stack running, `python3 scripts/e2e-smoke.py` exercises all services together.
 
+Service identity: each service signs its calls with its own Ed25519 key and trusts the others only by public key; there is no shared secret. `npm run dev:all` makes throw-away keys on every run. For Docker run `node scripts/gen-service-keys.mjs` once (writes `deploy/keys/`, git-ignored) before `docker compose up`. Details and threat model: `docs/ARCHITECTURE.md`.
+
 Production: see `docs/ARCHITECTURE.md` and `deploy/docker-compose.yml`. Nothing here is a real bank, bureau or payment integration until you configure one (see "What is real and what is a sandbox").
 

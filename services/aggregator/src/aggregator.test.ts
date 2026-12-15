@@ -5,12 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildAggregator } from './main.ts';
 import { callService } from '../../../packages/shared/src/client.ts';
+import { ids, trust, routeMatrix, matrixRoutesOf, httpSend } from '../../../packages/shared/src/testing.ts';
 import { decryptFI, encryptFI, newKeyMaterial, newRsa, signDetached, verifyDetached } from './crypto.ts';
 import { depositFI, SANDBOX_FIPS } from './fip-data.ts';
 import { normalizeDeposit } from './normalize.ts';
 import { SANDBOX_OTP } from './sandbox/aa.ts';
 
-const secret = 'test-secret-0123456789'; const CORE = 'http://localhost:3100';
+const CORE = 'http://localhost:3100';
 test('ECDH + HKDF + AES-GCM round trip, and tampering fails', () => {
   const fiu = newKeyMaterial(), fip = newKeyMaterial(); const enc = encryptFI('{"hello":"world"}', fip, fiu.publicKey, fiu.nonce);
   assert.equal(decryptFI(enc, fiu, fip.publicKey, fip.nonce), '{"hello":"world"}');
@@ -31,8 +32,8 @@ test('synthetic FI data is internally consistent and normalizes to signed paise'
 });
 test('full consent and data-fetch flow through the HTTP API, with isolation between users', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agg-')); const port = 38201 + Math.floor(Math.random() * 500);
-  const svc = buildAggregator({ port, secret, dataDir: dir, mode: 'sandbox', publicUrl: `http://127.0.0.1:${port}`, allowedRedirectOrigins: [CORE] }); await svc.listen();
-  const as = (id: number) => <T>(p: string, body?: unknown, method?: string) => callService<T>({ baseUrl: `http://127.0.0.1:${port}`, audience: 'aggregator', issuer: 'core', secret, path: p, body, method, user: { id, wid: 1 } });
+  const svc = buildAggregator({ port, trust, dataDir: dir, mode: 'sandbox', publicUrl: `http://127.0.0.1:${port}`, allowedRedirectOrigins: [CORE] }); await svc.listen();
+  const as = (id: number) => <T>(p: string, body?: unknown, method?: string) => callService<T>({ baseUrl: `http://127.0.0.1:${port}`, audience: 'aggregator', identity: ids.core, path: p, body, method, user: { id, wid: 1 } });
   const u1 = as(1), u2 = as(2);
   try {
     await assert.rejects(u1('/v1/consents', { mobile: '12345', aa_handle: 'anumati', redirect_url: CORE + '/connections' }), (e: any) => e.status === 400);
@@ -56,7 +57,14 @@ test('full consent and data-fetch flow through the HTTP API, with isolation betw
 });
 test('the webhook rejects unsigned notifications', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agg-')); const port = 38801 + Math.floor(Math.random() * 500);
-  const svc = buildAggregator({ port, secret, dataDir: dir, mode: 'sandbox', publicUrl: `http://127.0.0.1:${port}`, allowedRedirectOrigins: [CORE] }); await svc.listen();
+  const svc = buildAggregator({ port, trust, dataDir: dir, mode: 'sandbox', publicUrl: `http://127.0.0.1:${port}`, allowedRedirectOrigins: [CORE] }); await svc.listen();
   try { const r = await fetch(`http://127.0.0.1:${port}/v1/webhooks/aa/consent`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ConsentStatusNotification: { consentHandle: 'x', consentStatus: 'ACTIVE' } }) }); assert.equal(r.status, 401); }
+  finally { await svc.close(); svc.db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('identity matrix: only core may use the consent API; forged, expired, future-dated and user-less tokens are rejected', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agg-')); const svc = buildAggregator({ port: 0, trust, dataDir: dir, mode: 'sandbox', publicUrl: 'http://127.0.0.1:0', allowedRedirectOrigins: [CORE] });
+  await new Promise<void>((r) => svc.server.listen(0, r)); const base = `http://127.0.0.1:${(svc.server.address() as any).port}`;
+  try { const routes = matrixRoutesOf(svc); assert.ok(routes.length >= 6 && routes.every((r) => r.callers.length === 1 && r.callers[0] === 'core')); assert.deepEqual(await routeMatrix({ audience: 'aggregator', routes, send: httpSend(base) }), []); }
   finally { await svc.close(); svc.db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

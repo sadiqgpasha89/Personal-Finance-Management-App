@@ -4,8 +4,9 @@ import { buildBureau, validate } from './main.ts';
 import { sandboxProvider, buildReport } from './providers.ts';
 import { analyze, bandOf } from './analysis.ts';
 import { callService } from '../../../packages/shared/src/client.ts';
+import { ids, trust, routeMatrix, matrixRoutesOf, httpSend } from '../../../packages/shared/src/testing.ts';
 
-const secret = 'test-secret-0123456789'; const good = { name: 'Asha Verma', dob: '1990-05-17', pan: 'ABCPE1234F', mobile: '9876543210', consent: { given: true, text_version: 'v1' } };
+const good = { name: 'Asha Verma', dob: '1990-05-17', pan: 'ABCPE1234F', mobile: '9876543210', consent: { given: true, text_version: 'v1' } };
 test('input validation: PAN shape and entity type, age, mobile, consent', () => {
   assert.deepEqual(validate(good, '2026-11-01'), { name: 'Asha Verma', pan: 'ABCPE1234F', mobile: '9876543210', dob: '1990-05-17' });
   for (const [k, v] of [['pan', 'ABCDE1234F'], ['pan', 'abc'], ['mobile', '12345'], ['dob', '2015-01-01'], ['dob', 'nope'], ['name', '1'], ['consent', { given: false }]] as const)
@@ -25,13 +26,18 @@ test('sandbox reports are deterministic, labelled as samples, and keep only the 
   const scores = new Set(); for (const p of ['ABCPE1111A', 'ABCPE2222B', 'ABCPE3333C', 'ABCPE4444D', 'ABCPE5555E', 'ABCPE6666F']) scores.add((await buildReport(sandboxProvider, { ...good, pan: p }, '2026-11-01')).score.value); assert.ok(scores.size >= 4);
 });
 test('the service authenticates, rate-limits per user, and does not leak provider errors', async () => {
-  let t = 1_700_000_000_000; const svc = buildBureau({ port: 0, secret, provider: sandboxProvider, cooldownSeconds: 60, now: () => new Date(t) }); await new Promise<void>((r) => svc.server.listen(0, r)); const port = (svc.server.address() as any).port;
-  const call = (uid: number, body: unknown) => callService<any>({ baseUrl: `http://127.0.0.1:${port}`, audience: 'bureau', issuer: 'core', secret, path: '/v1/reports', body, user: { id: uid, wid: 1 } });
+  let t = 1_700_000_000_000; const svc = buildBureau({ port: 0, trust, provider: sandboxProvider, cooldownSeconds: 60, now: () => new Date(t) }); await new Promise<void>((r) => svc.server.listen(0, r)); const port = (svc.server.address() as any).port;
+  const call = (uid: number, body: unknown) => callService<any>({ baseUrl: `http://127.0.0.1:${port}`, audience: 'bureau', identity: ids.core, path: '/v1/reports', body, user: { id: uid, wid: 1 } });
   try {
     assert.equal((await fetch(`http://127.0.0.1:${port}/v1/reports`, { method: 'POST', body: '{}' })).status, 401);
     const r = await call(1, good); assert.equal(r.report.sample, true); await assert.rejects(call(1, good), (e: any) => e.status === 429); assert.ok((await call(2, good)).report); t += 61_000; assert.ok((await call(1, good)).report);
     await assert.rejects(call(3, { ...good, consent: undefined }), (e: any) => e.status === 400 && !!e.fields.consent);
   } finally { await svc.close(); }
-  const bad = buildBureau({ port: 0, secret, provider: { name: 'x', sample: false, fetch: async () => { throw new Error('upstream said PAN ABCPE1234F is invalid'); } }, cooldownSeconds: 0 }); await new Promise<void>((r) => bad.server.listen(0, r)); const p2 = (bad.server.address() as any).port;
-  try { await assert.rejects(callService({ baseUrl: `http://127.0.0.1:${p2}`, audience: 'bureau', issuer: 'core', secret, path: '/v1/reports', body: good, user: { id: 1, wid: 1 } }), (e: any) => e.status === 502 && !e.message.includes('ABCPE')); } finally { await bad.close(); }
+  const bad = buildBureau({ port: 0, trust, provider: { name: 'x', sample: false, fetch: async () => { throw new Error('upstream said PAN ABCPE1234F is invalid'); } }, cooldownSeconds: 0 }); await new Promise<void>((r) => bad.server.listen(0, r)); const p2 = (bad.server.address() as any).port;
+  try { await assert.rejects(callService({ baseUrl: `http://127.0.0.1:${p2}`, audience: 'bureau', identity: ids.core, path: '/v1/reports', body: good, user: { id: 1, wid: 1 } }), (e: any) => e.status === 502 && !e.message.includes('ABCPE')); } finally { await bad.close(); }
+});
+
+test('identity matrix: every route accepts only its declared callers and rejects forged, expired, future-dated, wrong-audience and user-less tokens', async () => {
+  const svc = buildBureau({ port: 0, trust, provider: sandboxProvider, cooldownSeconds: 0 }); await new Promise<void>((r) => svc.server.listen(0, r)); const base = `http://127.0.0.1:${(svc.server.address() as any).port}`;
+  try { const routes = matrixRoutesOf(svc); assert.ok(routes.length >= 2); assert.deepEqual(await routeMatrix({ audience: 'bureau', routes, send: httpSend(base) }), []); } finally { await svc.close(); }
 });

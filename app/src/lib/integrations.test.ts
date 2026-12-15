@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
-process.env.LEDGERLY_DB = ':memory:'; process.env.INTERNAL_API_SECRET = 'test-secret-0123456789';
+process.env.LEDGERLY_DB = ':memory:';
 const calls: any[] = []; let aggData: any = { accounts: [] };
 vi.mock('./integrations/services', async (orig) => { const m: any = await orig(); return { ...m, call: async (svc: string, path: string, o: any) => { calls.push({ svc, path, o });
   if (path === '/v1/consents' && o?.body) return { id: 'agg-1', approval_url: 'http://x/approve' }; if (path.endsWith('/fetch')) return aggData; if (path.startsWith('/v1/consents/')) return { status: 'ACTIVE', expires_at: '2027-01-01' };
@@ -9,8 +9,11 @@ import { createUser, Ctx } from './auth';
 import * as S from './service';
 import { startLink, syncLink } from './connections';
 import { fetchReport, creditOverview, deleteReports } from './credit';
-import { handleInternal } from './internal';
+import { handleInternal, INTERNAL_ROUTES, authorizeInternal } from './internal';
+import { setServiceAuth } from './integrations/services';
 import { signToken } from '../../../packages/shared/src/svcauth';
+import { craftToken, ids, trust, routeMatrix } from '../../../packages/shared/src/testing';
+setServiceAuth(ids.core, trust);  // core signs as 'core' and trusts the public keys of the other services
 
 let c: Ctx;
 beforeAll(() => { const a = createUser('i@example.test', 'Ira', 'correct-horse-9'); c = { userId: a.uid, wid: a.wid, email: 'i@example.test', name: 'Ira', base: 'INR', startDay: 1, privacy: false, role: 'owner' }; run("UPDATE workspaces SET base_currency='INR' WHERE id=?", c.wid); });
@@ -44,7 +47,8 @@ describe('credit reports in core', () => {
 });
 describe('internal API', () => {
   const req = (path: string, token: string | null, body?: unknown, method = body ? 'POST' : 'GET') => handleInternal(new Request('http://x' + path, { method, headers: token ? { authorization: 'Bearer ' + token, 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }), path);
-  const tok = (o: object = {}) => signToken(process.env.INTERNAL_API_SECRET!, { iss: 'assistant', aud: 'core', sub: c.userId, wid: c.wid, ...o });
+  const tok = (o: { aud?: string; sub?: number; wid?: number } = {}) => signToken(ids.assistant, { aud: 'core', sub: c.userId, wid: c.wid, ...o });
+  const schedulerTok = () => signToken(ids.scheduler, { aud: 'core' });
   it('rejects missing, wrongly-addressed and forged tokens', async () => {
     expect((await req('/internal/tools', null)).status).toBe(401); expect((await req('/internal/tools', tok({ aud: 'bureau' }))).status).toBe(401); expect((await req('/internal/tools', 'garbage.token')).status).toBe(401);
   });
@@ -54,7 +58,20 @@ describe('internal API', () => {
     expect((await req('/internal/tools/run', tok({ sub: 9999 }), { name: 'account_balances' })).status).toBe(404); expect((await req('/internal/tools/run', tok(), { name: 'drop_tables' })).status).toBe(400);
     const e: any = await (await req('/internal/entities', tok())).json(); expect(e.categories).toContain('Dining'); expect(e.first_name).toBe('Ira');
   });
-  it('only the scheduler may run jobs', async () => {
-    expect((await req('/internal/jobs/run-due', tok(), {})).status).toBe(403); const r = await req('/internal/jobs/run-due', tok({ iss: 'scheduler', sub: undefined, wid: undefined }), {}); expect(r.status).toBe(200); expect(((await r.json()) as any).goals).toBeDefined();
+  it('only the scheduler may run jobs, and the assistant cannot pose as it', async () => {
+    expect((await req('/internal/jobs/run-due', tok(), {})).status).toBe(403);                              // assistant, validly signed as itself
+    const r = await req('/internal/jobs/run-due', schedulerTok(), {}); expect(r.status).toBe(200); expect(((await r.json()) as any).goals).toBeDefined();
+    const now = Math.floor(Date.now() / 1000); const forged = craftToken(ids.assistant, { iss: 'scheduler', aud: 'core', iat: now, exp: now + 60, jti: 'forged-jti-1' });  // the assistant's key, claiming to be the scheduler
+    expect((await req('/internal/jobs/run-due', forged, {})).status).toBe(401);
+    expect((await req('/internal/jobs/run-due', signToken(ids.scheduler, { aud: 'core', sub: c.userId, wid: c.wid }), {})).status).toBe(403);   // the scheduler acts as a service, never for a user
+    expect((await req('/internal/tools', schedulerTok())).status).toBe(403);                               // and the scheduler cannot use the assistant's tools
+    expect((await req('/internal/tools', signToken(ids.bureau, { aud: 'core', sub: c.userId, wid: c.wid }))).status).toBe(403);
+  });
+  it('central authorization: every internal route has callers declared, and the identity matrix holds for all of them', async () => {
+    expect(INTERNAL_ROUTES.length).toBeGreaterThanOrEqual(4); for (const r of INTERNAL_ROUTES) expect(r.callers.length, r.path).toBeGreaterThan(0);
+    expect(authorizeInternal({ iss: 'assistant', aud: 'core', iat: 1, exp: 2, jti: 'x' }, { callers: ['assistant'], user: true })).toMatchObject({ ok: false, status: 401 });
+    const bad = await routeMatrix({ audience: 'core', routes: INTERNAL_ROUTES, strictNoUser: true, send: async (r, token) => (await req(r.path, token, r.method === 'POST' ? { name: 'account_balances', input: {} } : undefined, r.method)).status });
+    expect(bad).toEqual([]);
+    expect((await req('/internal/unlisted', tok())).status).toBe(404);   // a path that is not in the table is unreachable for every service
   });
 });

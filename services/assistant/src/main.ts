@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { createService, HttpError } from '../../../packages/shared/src/server.ts';
 import type { Route } from '../../../packages/shared/src/server.ts';
-import { env } from '../../../packages/shared/src/index.ts';
+import { env, assertIdentityTrusted, identityFromEnv, trustFromEnv } from '../../../packages/shared/src/index.ts';
+import type { Trust } from '../../../packages/shared/src/index.ts';
 import { ConvStore } from './store.ts';
 import { coreClient } from './core.ts';
 import type { CoreClient, Entities, User } from './core.ts';
@@ -13,7 +14,7 @@ import type { Plan } from './planner.ts';
 
 const cheapPlan = (q: string): Plan => { const g = guard(q, 'help'); const intent = g.guarded ? g.intent : /\b(spent|spend|cost|paid)\b/i.test(q) ? 'spending' : /\b(show|list|biggest|largest|latest|recent)\b/i.test(q) ? 'transactions' : /\b(bill|due)\b/i.test(q) ? 'bills' : /\b(balance|accounts?)\b/i.test(q) ? 'balances' : /\bbudget\b/i.test(q) ? 'budget' : /\bgoals?\b/i.test(q) ? 'goals' : /\b(debt|loan|emi|owe)\b/i.test(q) ? 'debts' : /\bcards?\b/i.test(q) ? 'cards' : 'help'; return { intent, category: '', merchant: '', period: '', sort: /biggest|largest/i.test(q) ? 'largest' : '', count: 0, follow_up: false }; };
 
-export function buildAssistant(o: { port: number; secret: string; dbFile: string; core: CoreClient; llm: Llm | null; retentionDays?: number; headline?: boolean }) {
+export function buildAssistant(o: { port: number; trust: Trust; dbFile: string; core: CoreClient; llm: Llm | null; retentionDays?: number; headline?: boolean }) {
   const store = new ConvStore(o.dbFile); store.prune(o.retentionDays ?? 90); const timer = setInterval(() => store.prune(o.retentionDays ?? 90), 24 * 3600e3); timer.unref();
   const entCache = new Map<number, { at: number; e: Entities }>();
   const entities = async (u: User) => { const hit = entCache.get(u.id); if (hit && Date.now() - hit.at < 60_000) return hit.e; const e = await o.core.entities(u); entCache.set(u.id, { at: Date.now(), e }); return e; };
@@ -43,21 +44,21 @@ export function buildAssistant(o: { port: number; secret: string; dbFile: string
     return { conversation_id: id, reply, engine, tools_used: results.map((r) => r.name), intent: final.intent, verified_numbers: verified };
   }
   const routes: Route[] = [
-    { method: 'GET', path: '/v1/status', handler: () => ({ llm: o.llm?.name ?? null, external: !!o.llm?.external, privacy: !o.llm ? 'No model is configured: answers come from built-in rules and nothing leaves this deployment.' : o.llm.external ? `Each question is sent to the configured model host to be interpreted${o.headline ? ', together with the figures used for the answer' : ''}. Your ledger stays here.` : 'The model runs on a host you control; no data is sent to a third party.' }) },
-    { method: 'POST', path: '/v1/chat', handler: (c) => chat(user(c), String(c.body.message ?? ''), c.body.conversation_id ? String(c.body.conversation_id) : undefined) },
-    { method: 'GET', path: '/v1/conversations', handler: (c) => ({ items: store.list(user(c).id) }) },
-    { method: 'GET', path: '/v1/conversations/:id', handler: (c) => { const m = store.messages(user(c).id, c.params[0]); if (!m) throw new HttpError(404, 'not_found', 'Conversation not found'); return { id: c.params[0], messages: m }; } },
-    { method: 'PATCH', path: '/v1/conversations/:id', handler: (c) => { if (!store.rename(user(c).id, c.params[0], String(c.body.title ?? ''))) throw new HttpError(404, 'not_found', 'Conversation not found'); return { ok: true }; } },
-    { method: 'DELETE', path: '/v1/conversations/:id', handler: (c) => { if (!store.remove(user(c).id, c.params[0])) throw new HttpError(404, 'not_found', 'Conversation not found'); return { ok: true }; } },
-    { method: 'DELETE', path: '/v1/conversations', handler: (c) => ({ deleted: store.removeAll(user(c).id) }) },
+    { method: 'GET', path: '/v1/status', callers: ['core'], user: false, handler: () => ({ llm: o.llm?.name ?? null, external: !!o.llm?.external, privacy: !o.llm ? 'No model is configured: answers come from built-in rules and nothing leaves this deployment.' : o.llm.external ? `Each question is sent to the configured model host to be interpreted${o.headline ? ', together with the figures used for the answer' : ''}. Your ledger stays here.` : 'The model runs on a host you control; no data is sent to a third party.' }) },
+    { method: 'POST', path: '/v1/chat', callers: ['core'], handler: (c) => chat(user(c), String(c.body.message ?? ''), c.body.conversation_id ? String(c.body.conversation_id) : undefined) },
+    { method: 'GET', path: '/v1/conversations', callers: ['core'], handler: (c) => ({ items: store.list(user(c).id) }) },
+    { method: 'GET', path: '/v1/conversations/:id', callers: ['core'], handler: (c) => { const m = store.messages(user(c).id, c.params[0]); if (!m) throw new HttpError(404, 'not_found', 'Conversation not found'); return { id: c.params[0], messages: m }; } },
+    { method: 'PATCH', path: '/v1/conversations/:id', callers: ['core'], handler: (c) => { if (!store.rename(user(c).id, c.params[0], String(c.body.title ?? ''))) throw new HttpError(404, 'not_found', 'Conversation not found'); return { ok: true }; } },
+    { method: 'DELETE', path: '/v1/conversations/:id', callers: ['core'], handler: (c) => { if (!store.remove(user(c).id, c.params[0])) throw new HttpError(404, 'not_found', 'Conversation not found'); return { ok: true }; } },
+    { method: 'DELETE', path: '/v1/conversations', callers: ['core'], handler: (c) => ({ deleted: store.removeAll(user(c).id) }) },
   ];
-  const svc = createService({ name: 'assistant', port: o.port, secret: o.secret, routes, maxBody: 20_000, ready: () => true, onClose: async () => { clearInterval(timer); store.close(); await o.llm?.close(); } });
+  const svc = createService({ name: 'assistant', port: o.port, trust: o.trust, routes, maxBody: 20_000, ready: () => true, onClose: async () => { clearInterval(timer); store.close(); await o.llm?.close(); } });
   return { ...svc, store, chat };
 }
 if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
-  const secret = env('INTERNAL_API_SECRET'); const { cfg, problem } = configFromEnv(process.env);
+  const trust = trustFromEnv(); const identity = identityFromEnv('assistant'); assertIdentityTrusted(identity, trust); const { cfg, problem } = configFromEnv(process.env);
   if (problem) console.error(JSON.stringify({ level: 'error', service: 'assistant', msg: 'model not configured, running rules-only', err: problem }));
   const llm = cfg ? loadLlm(cfg) : null; console.log(JSON.stringify({ level: 'info', service: 'assistant', msg: llm ? 'model configured' : 'no model configured, rules-only', model: llm?.name ?? null, external: !!llm?.external }));
-  const svc = buildAssistant({ port: Number(env('PORT', '3203')), secret, dbFile: env('ASSISTANT_DB', './data/assistant.db'), core: coreClient(env('CORE_URL', 'http://127.0.0.1:3100'), secret), llm, retentionDays: Number(env('RETENTION_DAYS', '90')), headline: process.env.ASSISTANT_LLM_HEADLINE === '1' });
+  const svc = buildAssistant({ port: Number(env('PORT', '3203')), trust, dbFile: env('ASSISTANT_DB', './data/assistant.db'), core: coreClient(env('CORE_URL', 'http://127.0.0.1:3100'), identity), llm, retentionDays: Number(env('RETENTION_DAYS', '90')), headline: process.env.ASSISTANT_LLM_HEADLINE === '1' });
   svc.installSignals(); svc.listen();
 }
