@@ -17,6 +17,8 @@ export function seedDemo(c: Ctx) {
     const car = acc('Auto Loan', 'loan', -1450000, { apr: 6.4, min: 38500, principal: 1800000, term: 60, start: addMonths(today(), -10) });
     const start = addMonths(today().slice(0, 7) + '-01', -5); const end = today();
     const mk = (a: number, d: string, amt: number, desc: string, category?: string, merch?: string) => S.insertTxn(c, { account_id: a, posted_date: d, amount: amt, description: desc, merchant: merch ?? null, category_id: category ? cat(category) : undefined });
+    // The Netflix price rise lands on the LAST charge that falls inside the window: which month that is depends on today's date (before the 12th the 6th month's charge is still in the future).
+    let lastNetflix = -1; for (let m = 0; m <= 5; m++) { const b = addMonths(start, m); if (fmt(parts(b).y, parts(b).m, Math.min(12, daysInMonth(parts(b).y, parts(b).m))) <= end) lastNetflix = m; }
     for (let m = 0; m <= 5; m++) {
       const base = addMonths(start, m); const y = parts(base).y, mo = parts(base).m, dim = daysInMonth(y, mo);
       const day = (d: number) => fmt(y, mo, Math.min(d, dim)); const ok = (d: string) => d <= end;
@@ -25,7 +27,7 @@ export function seedDemo(c: Ctx) {
       if (ok(day(5))) mk(chk, day(5), -9000 - Math.round(rnd() * 5000), 'ELECTRIC CO UTILITY', 'Utilities');
       if (ok(day(8))) mk(chk, day(8), -6500, 'COMCAST XFINITY INTERNET', 'Utilities');
       if (ok(day(10))) mk(chk, day(10), -38500, 'AUTO LOAN PAYMENT', 'Debt Payment');
-      if (ok(day(12))) mk(cc, day(12), -(m < 4 ? 1599 : 1999), 'NETFLIX.COM', 'Subscriptions');
+      if (ok(day(12))) mk(cc, day(12), -(m < lastNetflix ? 1599 : 1999), 'NETFLIX.COM', 'Subscriptions');
       if (ok(day(14))) mk(cc, day(14), -1099, 'SPOTIFY USA', 'Subscriptions');
       if (ok(day(3))) mk(cc, day(3), -4500, 'PLANET FITNESS', 'Health');
       if (ok(day(3))) S.insertTransfer(c, chk, sav, 50000, day(3), 'Monthly savings');
