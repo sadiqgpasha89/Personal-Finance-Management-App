@@ -1,5 +1,6 @@
 # Production-style deployment. Only `core` is published; every other service lives on the private network.
-#   cp deploy/.env.example deploy/.env   (set INTERNAL_API_SECRET and friends)
+#   node scripts/gen-service-keys.mjs deploy/keys    (one signing key per service; each is mounted only into its own container)
+#   cp deploy/.env.example deploy/.env
 #   (optional) pick a model for the assistant in deploy/.env: ASSISTANT_PROVIDER / ASSISTANT_MODEL / ... (default: built-in rules)
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up --build
 name: ledgerly
@@ -11,7 +12,8 @@ services:
     ports: ["3100:3100"]
     networks: [backend, edge]
     environment: &env
-      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET (32+ random chars)}
+      SERVICE_PRIVATE_KEY_FILE: /run/secrets/service_key
+      SERVICE_PUBLIC_KEYS_FILE: /run/secrets/service_public_keys
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3100}
       ASSISTANT_PROVIDER: ${ASSISTANT_PROVIDER:-}   # core needs it to know whether to use the assistant service
       ALLOW_EXTERNAL_AI: ${ALLOW_EXTERNAL_AI:-}
@@ -20,12 +22,14 @@ services:
       AGGREGATOR_URL: http://aggregator:3201
       BUREAU_URL: http://bureau:3202
       ASSISTANT_URL: http://assistant:3203
+    secrets: [{ source: core_key, target: service_key }, service_public_keys]
     volumes: [core-data:/data]
     depends_on: { aggregator: { condition: service_healthy }, bureau: { condition: service_healthy }, assistant: { condition: service_healthy } }
   aggregator:
     <<: *common
     build: { context: .., dockerfile: deploy/Dockerfile.service, args: { SERVICE: aggregator } }
-    environment: { INTERNAL_API_SECRET: "${INTERNAL_API_SECRET}", PORT: "3201", DATA_DIR: /data, PUBLIC_URL: "${AGGREGATOR_PUBLIC_URL:-http://localhost:3201}", ALLOWED_REDIRECT_ORIGINS: "${PUBLIC_URL:-http://localhost:3100}", AA_MODE: "${AA_MODE:-sandbox}", AA_BASE_URL: "${AA_BASE_URL:-}", FIU_ID: "${FIU_ID:-}", FIU_API_KEY: "${FIU_API_KEY:-}", FIU_PRIVATE_KEY_PEM: "${FIU_PRIVATE_KEY_PEM:-}", AA_PUBLIC_KEY_PEM: "${AA_PUBLIC_KEY_PEM:-}", AA_REDIRECT_TEMPLATE: "${AA_REDIRECT_TEMPLATE:-}" }
+    environment: { SERVICE_PRIVATE_KEY_FILE: /run/secrets/service_key, SERVICE_PUBLIC_KEYS_FILE: /run/secrets/service_public_keys, PORT: "3201", DATA_DIR: /data, PUBLIC_URL: "${AGGREGATOR_PUBLIC_URL:-http://localhost:3201}", ALLOWED_REDIRECT_ORIGINS: "${PUBLIC_URL:-http://localhost:3100}", AA_MODE: "${AA_MODE:-sandbox}", AA_BASE_URL: "${AA_BASE_URL:-}", FIU_ID: "${FIU_ID:-}", FIU_API_KEY: "${FIU_API_KEY:-}", FIU_PRIVATE_KEY_PEM: "${FIU_PRIVATE_KEY_PEM:-}", AA_PUBLIC_KEY_PEM: "${AA_PUBLIC_KEY_PEM:-}", AA_REDIRECT_TEMPLATE: "${AA_REDIRECT_TEMPLATE:-}" }
+    secrets: [{ source: aggregator_key, target: service_key }, service_public_keys]
     networks: [backend, edge]            # needs outbound access to the Account Aggregator
     ports: ["${AGGREGATOR_PUBLISH:-127.0.0.1:3201}:3201"]   # only the sandbox consent screen / AA webhook needs to be reachable by the user's browser
     volumes: [aggregator-data:/data]
@@ -33,19 +37,30 @@ services:
     <<: *common
     build: { context: .., dockerfile: deploy/Dockerfile.service, args: { SERVICE: bureau } }
     networks: [backend, edge]            # outbound only matters for a live bureau partner; remove 'edge' in sandbox mode
-    environment: { INTERNAL_API_SECRET: "${INTERNAL_API_SECRET}", PORT: "3202", BUREAU_PROVIDER: "${BUREAU_PROVIDER:-sandbox}", BUREAU_BASE_URL: "${BUREAU_BASE_URL:-}", BUREAU_API_KEY: "${BUREAU_API_KEY:-}" }
+    environment: { SERVICE_PRIVATE_KEY_FILE: /run/secrets/service_key, SERVICE_PUBLIC_KEYS_FILE: /run/secrets/service_public_keys, PORT: "3202", BUREAU_PROVIDER: "${BUREAU_PROVIDER:-sandbox}", BUREAU_BASE_URL: "${BUREAU_BASE_URL:-}", BUREAU_API_KEY: "${BUREAU_API_KEY:-}" }
+    secrets: [{ source: bureau_key, target: service_key }, service_public_keys]
   assistant:
     <<: *common
     build: { context: .., dockerfile: deploy/Dockerfile.assistant }
     networks: [backend, edge]            # edge only matters if the model is hosted or runs on the Docker host; the service refuses non-local hosts unless ALLOW_EXTERNAL_AI=1
     extra_hosts: ["host.docker.internal:host-gateway"]   # lets ASSISTANT_BASE_URL=http://host.docker.internal:11434/v1 reach Ollama on the host
-    environment: { INTERNAL_API_SECRET: "${INTERNAL_API_SECRET}", PORT: "3203", CORE_URL: "http://core:3100", RETENTION_DAYS: "${CHAT_RETENTION_DAYS:-90}", ASSISTANT_PROVIDER: "${ASSISTANT_PROVIDER:-}", ASSISTANT_MODEL: "${ASSISTANT_MODEL:-}", ASSISTANT_BASE_URL: "${ASSISTANT_BASE_URL:-}", ASSISTANT_API_KEY: "${ASSISTANT_API_KEY:-}", ALLOW_EXTERNAL_AI: "${ALLOW_EXTERNAL_AI:-}", ASSISTANT_LLM_HEADLINE: "${ASSISTANT_LLM_HEADLINE:-}" }
+    environment: { SERVICE_PRIVATE_KEY_FILE: /run/secrets/service_key, SERVICE_PUBLIC_KEYS_FILE: /run/secrets/service_public_keys, PORT: "3203", CORE_URL: "http://core:3100", RETENTION_DAYS: "${CHAT_RETENTION_DAYS:-90}", ASSISTANT_PROVIDER: "${ASSISTANT_PROVIDER:-}", ASSISTANT_MODEL: "${ASSISTANT_MODEL:-}", ASSISTANT_BASE_URL: "${ASSISTANT_BASE_URL:-}", ASSISTANT_API_KEY: "${ASSISTANT_API_KEY:-}", ALLOW_EXTERNAL_AI: "${ALLOW_EXTERNAL_AI:-}", ASSISTANT_LLM_HEADLINE: "${ASSISTANT_LLM_HEADLINE:-}" }
+    secrets: [{ source: assistant_key, target: service_key }, service_public_keys]
     volumes: [assistant-data:/data]
     deploy: { resources: { limits: { memory: 256m } } }
   scheduler:
     <<: *common
     build: { context: .., dockerfile: deploy/Dockerfile.service, args: { SERVICE: scheduler } }
-    environment: { INTERNAL_API_SECRET: "${INTERNAL_API_SECRET}", PORT: "3204", CORE_URL: "http://core:3100", SCHEDULER_INTERVAL_S: "${SCHEDULER_INTERVAL_S:-300}" }
+    environment: { SERVICE_PRIVATE_KEY_FILE: /run/secrets/service_key, SERVICE_PUBLIC_KEYS_FILE: /run/secrets/service_public_keys, PORT: "3204", CORE_URL: "http://core:3100", SCHEDULER_INTERVAL_S: "${SCHEDULER_INTERVAL_S:-300}" }
+    secrets: [{ source: scheduler_key, target: service_key }, service_public_keys]
 # `backend` has no route to the internet. The scheduler lives only there. The assistant also joins `edge` so it can reach the model you configure; with no model configured, or a local one, nothing is sent out.
 networks: { backend: { internal: true }, edge: {} }
 volumes: { core-data: {}, aggregator-data: {}, assistant-data: {} }
+# One private key per service: a container can read only its own, so compromising one service cannot produce a token that verifies as another. Public keys are shared.
+secrets:
+  core_key: { file: ./keys/core.key }
+  aggregator_key: { file: ./keys/aggregator.key }
+  bureau_key: { file: ./keys/bureau.key }
+  assistant_key: { file: ./keys/assistant.key }
+  scheduler_key: { file: ./keys/scheduler.key }
+  service_public_keys: { file: ./keys/public-keys.json }

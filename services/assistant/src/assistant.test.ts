@@ -5,10 +5,10 @@ import { buildAssistant } from './main.ts';
 import { unsupportedNumbers, renderFacts } from './compose.ts';
 import { guard, normalizePlan, toCalls } from './planner.ts';
 import { callService } from '../../../packages/shared/src/client.ts';
+import { ids, trust, routeMatrix, matrixRoutesOf, httpSend } from '../../../packages/shared/src/testing.ts';
 import type { CoreClient, Entities } from './core.ts';
 import type { Llm } from './llm.ts';
 
-const secret = 'test-secret-0123456789';
 const ent: Entities = { today: '2026-11-01', base: 'INR', first_name: 'Asha', categories: ['Dining', 'Groceries', 'Transport'], merchants: ['Swiggy', 'Uber', 'Zomato'], accounts: [], cards: [] };
 const fakeCore = (log: any[] = []): CoreClient => ({ tools: async () => [], entities: async () => ent, run: async (u, name, input) => { log.push({ u, name, input });
   if (name === 'spending_summary') return { ok: true, result: { currency: 'INR', from: (input as any).from, to: (input as any).to, spent: '₹4,250.00', transactions: 9 } };
@@ -38,8 +38,8 @@ test('plans become validated tool calls: dates and categories come from code, no
 });
 test('chat end to end with a stub model: plan, tools, verified answer, history and follow-up', async () => {
   const log: any[] = []; const llm = stub([P({ intent: 'spending', category: 'dining', period: 'last month' }), P({ intent: 'spending', period: 'the month before', follow_up: true })], ['You spent ₹4,250.00 on dining last month across 9 transactions.', 'Dining came to ₹9,999.00 that month.']);
-  const svc = buildAssistant({ port: 0, secret, dbFile: ':memory:', core: fakeCore(log), llm, headline: true }); await new Promise<void>((r) => svc.server.listen(0, r)); const port = (svc.server.address() as any).port;
-  const call = <T,>(uid: number, p: string, body?: unknown, method?: string) => callService<T>({ baseUrl: `http://127.0.0.1:${port}`, audience: 'assistant', issuer: 'core', secret, path: p, body, method, user: { id: uid, wid: 1 } });
+  const svc = buildAssistant({ port: 0, trust, dbFile: ':memory:', core: fakeCore(log), llm, headline: true }); await new Promise<void>((r) => svc.server.listen(0, r)); const port = (svc.server.address() as any).port;
+  const call = <T,>(uid: number, p: string, body?: unknown, method?: string) => callService<T>({ baseUrl: `http://127.0.0.1:${port}`, audience: 'assistant', identity: ids.core, path: p, body, method, user: { id: uid, wid: 1 } });
   try {
     const a: any = await call(1, '/v1/chat', { message: 'How much did I spend on dining last month?' }); assert.ok(a.reply.startsWith('You spent ₹4,250.00 on dining last month across 9 transactions.')); assert.match(a.reply, /\*\*₹4,250\.00\*\*/); assert.equal(a.engine, 'stub-llm'); assert.deepEqual(a.tools_used, ['spending_summary']); assert.equal(a.verified_numbers, true);
     assert.deepEqual(log[0].input, { from: '2026-10-01', to: '2026-10-31', category: 'Dining' }); assert.deepEqual(log[0].u, { id: 1, wid: 1 });
@@ -52,8 +52,8 @@ test('chat end to end with a stub model: plan, tools, verified answer, history a
   } finally { await svc.close(); svc.store.close(); }
 });
 test('without a model the service still answers using rules, and a failing model falls back', async () => {
-  const svc = buildAssistant({ port: 0, secret, dbFile: ':memory:', core: fakeCore(), llm: null }); const r: any = await svc.chat({ id: 1, wid: 1 }, 'what subscriptions am I paying for?'); assert.equal(r.engine, 'rules'); assert.match(r.reply, /Netflix/); assert.equal((await svc.chat({ id: 1, wid: 1 }, 'hello')).reply.startsWith('Hi Asha'), true);
-  const broken: Llm = { name: 'broken', external: false, plan: async () => { throw new Error('boom'); }, compose: async () => { throw new Error('boom'); }, close: async () => {} }; const svc2 = buildAssistant({ port: 0, secret, dbFile: ':memory:', core: fakeCore(), llm: broken });
+  const svc = buildAssistant({ port: 0, trust, dbFile: ':memory:', core: fakeCore(), llm: null }); const r: any = await svc.chat({ id: 1, wid: 1 }, 'what subscriptions am I paying for?'); assert.equal(r.engine, 'rules'); assert.match(r.reply, /Netflix/); assert.equal((await svc.chat({ id: 1, wid: 1 }, 'hello')).reply.startsWith('Hi Asha'), true);
+  const broken: Llm = { name: 'broken', external: false, plan: async () => { throw new Error('boom'); }, compose: async () => { throw new Error('boom'); }, close: async () => {} }; const svc2 = buildAssistant({ port: 0, trust, dbFile: ':memory:', core: fakeCore(), llm: broken });
   const r2: any = await svc2.chat({ id: 1, wid: 1 }, 'what subscriptions am I paying for?'); assert.match(r2.reply, /Netflix/); svc.store.close(); svc2.store.close();
 });
 test('follow-ups keep the previous answer\'s resolved dates and can step back from them', () => {
@@ -64,10 +64,15 @@ test('follow-ups keep the previous answer\'s resolved dates and can step back fr
 
 test('by default the model plans but does not write the answer: facts are rendered from templates', async () => {
   let composed = 0; const llm: Llm = { name: 'stub', external: false, plan: async () => P({ intent: 'subscriptions' }), compose: async () => { composed++; return 'You pay for 7 subscriptions.'; }, close: async () => {} };
-  const svc = buildAssistant({ port: 0, secret, dbFile: ':memory:', core: fakeCore(), llm }); const r: any = await svc.chat({ id: 1, wid: 1 }, 'what do I pay for?'); assert.equal(composed, 0); assert.match(r.reply, /You have \*\*2\*\* subscriptions/); assert.equal(r.engine, 'stub'); svc.store.close();
+  const svc = buildAssistant({ port: 0, trust, dbFile: ':memory:', core: fakeCore(), llm }); const r: any = await svc.chat({ id: 1, wid: 1 }, 'what do I pay for?'); assert.equal(composed, 0); assert.match(r.reply, /You have \*\*2\*\* subscriptions/); assert.equal(r.engine, 'stub'); svc.store.close();
 });
 
 test('income questions get an income answer, not an expense list', () => {
   assert.equal(guard('and how much did I receive?', 'transactions').intent, 'income'); assert.equal(guard('what is my salary credited this month', 'spending').intent, 'income');
   assert.match(renderFacts([{ name: 'spending_summary', result: { from: '2026-10-01', to: '2026-10-31', spent: '₹1.00', income: '₹5,000.00' } }], '', 'income'), /You received \*\*₹5,000\.00\*\*/);
+});
+
+test('identity matrix: every route accepts only its declared callers and rejects forged, expired, future-dated, wrong-audience and user-less tokens', async () => {
+  const svc = buildAssistant({ port: 0, trust, dbFile: ':memory:', core: fakeCore(), llm: null }); await new Promise<void>((r) => svc.server.listen(0, r)); const base = `http://127.0.0.1:${(svc.server.address() as any).port}`;
+  try { const routes = matrixRoutesOf(svc); assert.ok(routes.length >= 7); assert.deepEqual(await routeMatrix({ audience: 'assistant', routes, send: httpSend(base) }), []); assert.ok(routes.every((r) => r.callers.length === 1 && r.callers[0] === 'core')); } finally { await svc.close(); svc.store.close(); }
 });
