@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, ApiFail, invalidate, useApi, useSession } from '@/lib/client';
-import { Field, Loading, Modal, PageHeader, useToast } from '@/components/ui';
+import { Field, Loading, Modal, PageHeader, useToast, Gate } from '@/components/ui';
 
 export default function Settings() {
   const s = useSession(); const w = s.me.workspace!; const toast = useToast(); const router = useRouter();
@@ -12,18 +12,18 @@ export default function Settings() {
   return <>
     <PageHeader title="Settings" />
     <div className="grid lg:grid-cols-2 gap-4">
-      <div className="card"><h2 className="font-medium mb-3">Workspace</h2>
+      <div className="card"><h2 className="font-medium mb-3">Workspace</h2>{!s.me.role || s.me.role === 'owner' ? null : <p className="text-xs text-mute mb-2">Only the workspace owner can change these settings.</p>}<Gate perm="owner">
         <Field label="Name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-3"><Field label="Base currency" hint="Reports convert to this. Past transactions keep their original rate."><select className="input" value={cur} onChange={(e) => setCur(e.target.value)}>{s.me.currencies?.map((c) => <option key={c}>{c}</option>)}</select></Field>
           <Field label="Budget month starts on day" hint="e.g. 25 if you're paid on the 25th."><input className="input" type="number" min={1} max={31} value={day} onChange={(e) => setDay(e.target.value)} /></Field></div>
-        <button className="btn btn-primary" onClick={save}>Save</button></div>
+        <button className="btn btn-primary" onClick={save}>Save</button></Gate></div>
       <div className="card"><h2 className="font-medium mb-1">Your data</h2><p className="text-sm text-mute mb-3">You own it. Export everything anytime, or delete your account.</p>
         <div className="flex gap-2 flex-wrap"><a className="btn" href="/api/export/csv">Transactions CSV</a><a className="btn" href="/api/export/json">Full JSON export</a><button className="btn btn-danger" onClick={() => setDel(true)}>Delete account…</button><button className="btn" onClick={async () => { await api('/auth/logout', { method: 'POST', body: {} }); router.replace('/login'); }}>Sign out</button></div></div>
       <div className="card"><div className="flex justify-between items-center mb-2"><h2 className="font-medium">Auto-categorization rules</h2><div className="flex gap-2"><button className="btn" onClick={async () => { const r = await api<any>('/rules/apply', { body: {} }); invalidate(); toast.show(`${r.categorized} transactions categorized`); }}>Apply to uncategorized</button><button className="btn btn-primary" onClick={() => setRule(true)}>+ Rule</button></div></div>
         <p className="text-xs text-mute mb-2">Order: your rules → remembered merchants → built-in merchant dictionary. Corrections you make are remembered automatically.</p>
         {rules.data?.length ? <ul className="divide-y divide-line">{rules.data.map((r) => <li key={r.id} className="py-2 text-sm flex justify-between gap-2"><span>If {r.conditions.map((c: any) => `${c.field} ${c.op} “${c.value}”`).join(' and ')} → {r.actions.category && <b>{r.actions.category}</b>}{r.actions.tag && <> #{r.actions.tag}</>}</span><button className="text-bad underline" onClick={async () => { await api(`/rules/${r.id}`, { method: 'DELETE' }); invalidate(); }}>Remove</button></li>)}</ul> : <p className="text-sm text-mute">No custom rules yet.</p>}</div>
       <div className="card"><h2 className="font-medium mb-2">Exchange rates</h2><p className="text-xs text-mute mb-2">Units per 1 USD. Edit to match your preferred source; rates are frozen onto transactions when saved.</p>
-        <div className="grid grid-cols-2 gap-2">{fx.data?.map((r) => <FxRow key={r.quote} r={r} />)}</div></div>
+        <Gate><div className="grid grid-cols-2 gap-2">{fx.data?.map((r) => <FxRow key={r.quote} r={r} />)}</div></Gate></div>
       <div className="card lg:col-span-2"><h2 className="font-medium mb-2">Recent activity</h2>{act.data?.length ? <ul className="text-sm divide-y divide-line max-h-60 overflow-auto">{act.data.slice(0, 30).map((a) => <li key={a.id} className="py-1.5 flex justify-between"><span>{a.action} {a.entity} #{a.entity_id}</span><span className="text-mute">{a.at}</span></li>)}</ul> : <p className="text-sm text-mute">No activity yet.</p>}</div>
     </div>
     {del && <DeleteModal onClose={() => setDel(false)} onDone={() => router.replace('/register')} />}
@@ -40,7 +40,7 @@ function RuleModal({ cats, onClose, onSaved }: any) {
 }
 function DeleteModal({ onClose, onDone }: any) {
   const [pw, setPw] = useState(''); const [c, setC] = useState(''); const [err, setErr] = useState('');
-  return <Modal open onClose={onClose} title="Delete your account"><p className="text-sm text-mute mb-3">This permanently deletes your account and all financial data. Export first if you want a copy. This cannot be undone.</p>
+  return <Modal open onClose={onClose} title="Delete your account" perm="self"><p className="text-sm text-mute mb-3">This permanently deletes your account and all financial data. Export first if you want a copy. This cannot be undone.</p>
     <Field label="Password" error={err}><input type="password" className="input" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></Field><Field label="Type DELETE to confirm"><input className="input" value={c} onChange={(e) => setC(e.target.value)} /></Field>
     <div className="flex justify-end gap-2"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-danger" disabled={c !== 'DELETE' || !pw} onClick={async () => { try { await api('/me/delete', { body: { password: pw, confirm: 'DELETE' } }); onDone(); } catch (x) { setErr((x as ApiFail).message); } }}>Delete everything</button></div></Modal>;
 }

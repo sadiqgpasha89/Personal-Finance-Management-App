@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { api, ApiFail, fromMinor, invalidate, todayStr, toMinor, useApi } from '@/lib/client';
-import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, Stat, useToast } from '@/components/ui';
+import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, Stat, useToast, Gate } from '@/components/ui';
 
 const CAD = ['daily', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
 export default function Bills() {
@@ -14,7 +14,7 @@ export default function Bills() {
   const overdue = upcoming.filter((b) => b.overdue);
   return (
     <>
-      <PageHeader title="Bills & recurring" actions={<button className="btn btn-primary" onClick={() => setEdit({})}>+ Recurring item</button>} />
+      <PageHeader title="Bills & recurring" actions={<Gate><button className="btn btn-primary" onClick={() => setEdit({})}>+ Recurring item</button></Gate>} />
       <div className="grid grid-cols-3 gap-3 mb-4"><Stat label="Due in 30 days"><Money v={due30} /></Stat><Stat label="Overdue"><span className={overdue.length ? 'text-bad' : ''}>{overdue.length}</span></Stat><Stat label="Subscriptions / month"><Money v={subs.data?.monthly_total ?? 0} /></Stat></div>
       <div className="flex gap-1 mb-4" role="tablist">{([['list', 'Upcoming'], ['calendar', 'Calendar'], ['subs', 'Detected subscriptions']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn ${tab === k ? 'btn-primary' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'list' && (!bills.data.length ? <Empty title="No recurring items" body="Add rent, subscriptions, and paychecks to power reminders, forecasts, and safe-to-spend." action={<button className="btn btn-primary" onClick={() => setEdit({})}>Add one</button>} /> :

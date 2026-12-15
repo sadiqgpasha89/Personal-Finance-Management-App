@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, ApiFail, invalidate, todayStr, useApi, useSession } from '@/lib/client';
-import { ErrorBox, Field, Loading, Money, PageHeader, useToast } from '@/components/ui';
+import { ErrorBox, Field, Loading, Money, PageHeader, useToast, Gate } from '@/components/ui';
 
 const BAND: Record<string, [string, string]> = { poor: ['Poor', '#c0504d'], fair: ['Fair', '#d9822b'], good: ['Good', '#b8a000'], very_good: ['Very good', '#4a9d5a'], excellent: ['Excellent', '#146e5a'] };
 const ST: Record<string, string> = { good: 'text-good', fair: 'text-warn', poor: 'text-bad' };
@@ -18,7 +18,7 @@ export default function Credit() {
   const go = async (e: React.FormEvent) => { e.preventDefault(); setErr({}); setBusy(true); try { await api('/credit/fetch', { body: f }); setF((x) => ({ ...x, pan: '', consent: false })); invalidate(); toast.show('Credit report fetched'); } catch (x) { const a = x as ApiFail; setErr(a.fields ?? { _: a.message }); } finally { setBusy(false); } };
   if (error) return <ErrorBox msg={error} retry={reload} />; if (!data) return <Loading />; const r = data.latest;
   return <>
-    <PageHeader title="Credit score" sub="Your credit report and score, what drives them, and how to improve." actions={r && <button className="btn btn-danger" onClick={async () => { await api('/credit', { method: 'DELETE' }); invalidate(); toast.show('Saved reports deleted'); }}>Delete saved reports</button>} />
+    <PageHeader title="Credit score" sub="Your credit report and score, what drives them, and how to improve." actions={r && <Gate><button className="btn btn-danger" onClick={async () => { await api('/credit', { method: 'DELETE' }); invalidate(); toast.show('Saved reports deleted'); }}>Delete saved reports</button></Gate>} />
     {data.provider?.sample !== false && <div role="note" className="card mb-4 text-sm border-warn/40 bg-warn/5"><b>Sample data.</b> This build is connected to a sandbox bureau that generates a made-up report from the PAN you enter. It is <b>not</b> your real CIBIL report. Real reports need a licensed bureau partner connected by the operator.</div>}
     {r && <>
       <div className="grid md:grid-cols-3 gap-4 mb-4">

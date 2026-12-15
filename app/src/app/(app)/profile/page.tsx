@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, ApiFail, invalidate, useApi, useSession } from '@/lib/client';
-import { ErrorBox, Field, Loading, PageHeader, Progress, useToast } from '@/components/ui';
+import { ErrorBox, Field, Loading, PageHeader, Progress, useToast, Gate } from '@/components/ui';
 
 const L: Record<string, string> = {
   employed: 'Employed', self_employed: 'Self-employed', student: 'Student', retired: 'Retired', unemployed: 'Between jobs', other: 'Other',
@@ -29,7 +29,7 @@ export default function Profile() {
   const c = data.completeness;
   return <>
     <PageHeader title="Profile" sub="Tell us a little about you. It makes offers and answers more relevant, and you control what is used." />
-    <form noValidate onSubmit={save} className="grid lg:grid-cols-3 gap-4">
+    <Gate perm="profile"><form noValidate onSubmit={save} className="grid lg:grid-cols-3 gap-4">
       <div className="lg:col-span-2 space-y-4">
         <section className="card" aria-labelledby="p-personal"><h2 id="p-personal" className="font-medium mb-3">Personal details</h2>
           <div className="grid sm:grid-cols-2 gap-x-3">
@@ -60,6 +60,6 @@ export default function Profile() {
           {c.missing.length ? <p className="text-xs text-mute">Still missing: {c.missing.join(', ')}.</p> : <p className="text-xs text-good">All set.</p>}</div>
         <div className="card text-sm text-mute"><p className="font-medium text-ink mb-1">How we use this</p><p>Your profile stays in this app's database and is included in your data export. Deleting your account removes it. Contact details are never shared with the assistant or used for offers.</p><p className="mt-2">Signed in as {me.user!.email}.</p></div>
       </aside>
-    </form>
+    </form></Gate>
     {toast.node}</>;
 }

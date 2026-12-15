@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiFail, fromMinor, invalidate, todayStr, toMinor, useApi, useSession } from '@/lib/client';
-import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, useToast } from '@/components/ui';
+import { Empty, ErrorBox, Field, Loading, Modal, Money, PageHeader, useToast, Gate } from '@/components/ui';
 
 type Tx = any;
 export default function Transactions() {
@@ -23,7 +23,7 @@ export default function Transactions() {
   const chips = Object.entries({ Search: f.q, Account: f.account_id && accounts.data?.find((a) => a.id === +f.account_id)?.name, Category: f.category_id && catName(f.category_id), Type: f.kind, From: f.from, To: f.to, Uncategorized: f.uncategorized && 'yes' }).filter(([, v]) => v);
   return (
     <>
-      <PageHeader title="Transactions" sub={`${total.toLocaleString()} shown · net `} actions={<><Link className="btn" href="/import">Import CSV</Link><a className="btn" href="/api/export/csv">Export</a><button className="btn btn-primary" onClick={() => setEdit('new')}>+ Add</button></>} />
+      <PageHeader title="Transactions" sub={`${total.toLocaleString()} shown · net `} actions={<><Gate hide><Link className="btn" href="/import">Import CSV</Link></Gate><a className="btn" href="/api/export/csv">Export</a><Gate><button className="btn btn-primary" onClick={() => setEdit('new')}>+ Add</button></Gate></>} />
       <p className="-mt-4 mb-4 text-sm text-mute">Net of shown: <Money v={sum} colored /></p>
       <div className="card mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <input className="input" placeholder="Search description, merchant, notes" aria-label="Search" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />

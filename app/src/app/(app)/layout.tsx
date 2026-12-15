@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { api, Me, SessionProvider, useApi, formatMoney } from '@/lib/client';
+import { can } from '@/lib/permissions';
 import { NOTICE_MS, NotificationPopup } from '@/components/ui';
 import { Logo } from '@/components/Logo';
 
@@ -30,6 +31,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const base = me.workspace!.base_currency, privacy = me.workspace!.privacy_mode;
   const fmt = (n: number, cur?: string, o?: { sign?: boolean }) => formatMoney(n, cur ?? base, { mask: privacy, sign: o?.sign });
   const toggleTheme = () => { const d = !dark; setDark(d); document.documentElement.classList.toggle('dark', d); try { localStorage.setItem('theme', d ? 'dark' : 'light'); } catch {} };
+  const canSettings = can(me.role, 'owner'), canMarkRead = can(me.role, 'write');
   const togglePrivacy = async () => { await api('/settings', { method: 'PATCH', body: { privacy_mode: !privacy } }); refresh(); };
   const active = (h: string) => (h === '/' ? path === '/' : path.startsWith(h));
   return (
@@ -46,15 +48,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <header className="sticky top-0 z-30 bg-bg/90 backdrop-blur border-b border-line px-4 py-2 flex items-center justify-between gap-2">
             <Link href="/" className="md:hidden flex items-center gap-2 font-semibold text-brand" aria-label="Ledgerly home"><Logo size={26} />Ledgerly</Link><span className="hidden md:block" />
             <div className="flex items-center gap-1.5">
-              <button className="btn" onClick={togglePrivacy} aria-pressed={privacy} title="Mask balances">{privacy ? '🙈 Hidden' : '👁 Privacy'}</button>
+              <button className="btn" onClick={togglePrivacy} disabled={!canSettings} aria-pressed={privacy} title={canSettings ? 'Mask balances' : 'Only the workspace owner can change this'}>{privacy ? '🙈 Hidden' : '👁 Privacy'}</button>
               <button className="btn" onClick={toggleTheme} aria-label="Toggle dark mode">{dark ? '☀' : '☾'}</button>
               <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={() => setHover(false)}>
-                <button className="btn" onClick={() => { setOpen(!open); setPopup(null); if (!open) api('/notifications/read', { method: 'POST', body: {} }).then(() => setTimeout(notes.reload, 1500)); }} aria-expanded={open} aria-label={`Notifications, ${notes.data?.unread ?? 0} unread`}>🔔{!!notes.data?.unread && <span className="ml-1 text-xs bg-bad text-white rounded-full px-1.5">{notes.data.unread}</span>}</button>
+                <button className="btn" onClick={() => { setOpen(!open); setPopup(null); if (!open && canMarkRead) api('/notifications/read', { method: 'POST', body: {} }).then(() => setTimeout(notes.reload, 1500)); }} aria-expanded={open} aria-label={`Notifications, ${notes.data?.unread ?? 0} unread`}>🔔{!!notes.data?.unread && <span className="ml-1 text-xs bg-bad text-white rounded-full px-1.5">{notes.data.unread}</span>}</button>
                 {open && <div className="absolute right-0 mt-2 w-80 max-h-96 overflow-auto card shadow-xl z-40">{notes.data?.items.length ? notes.data.items.slice(0, 15).map((n) => <div key={n.id} className="py-2 border-b border-line last:border-0 text-sm"><p className="font-medium">{n.title}</p><p className="text-xs text-mute">{n.body}</p></div>) : <p className="text-sm text-mute">You're all caught up.</p>}</div>}
               </div>
             </div>
           </header>
-          <main id="main" className="p-4 md:p-6 max-w-6xl mx-auto pb-24 md:pb-8">{children}</main>
+          <main id="main" className="p-4 md:p-6 max-w-6xl mx-auto pb-24 md:pb-8">{me.role === 'viewer' && <p role="status" className="card mb-4 text-sm border-warn/40">You have read-only access to this workspace. You can look at everything, but changes are turned off.</p>}{children}</main>
         </div>
       </div>
       <nav className="md:hidden fixed bottom-0 inset-x-0 bg-card border-t border-line flex overflow-x-auto z-30" aria-label="Main mobile">

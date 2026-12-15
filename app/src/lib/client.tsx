@@ -26,6 +26,9 @@ export function useApi<T = any>(path: string | null) {
 export interface Me { user: { email: string; name: string } | null; workspace?: { id: number; name: string; base_currency: string; month_start_day: number; privacy_mode: boolean; onboarded: boolean }; currencies?: string[]; role?: string }
 const SessionCtx = createContext<{ me: Me; base: string; privacy: boolean; fmt: (n: number, cur?: string, o?: { sign?: boolean }) => string; refresh: () => void } | null>(null);
 export const SessionProvider = SessionCtx.Provider;
+import { Perm, can } from './permissions';
+/** True when the signed-in member's role may use a route of this class. Disables controls only; the server enforces it. */
+export function useCan(perm: Perm) { const s = useContext(SessionCtx); return s ? can(s.me.role, perm) : false; }
 export function useSession() { const s = useContext(SessionCtx); if (!s) throw new Error('no session'); return s; }
 
 /** Parse a user-typed amount to minor units for the given currency; null if invalid. */
