@@ -108,6 +108,7 @@ jobs:
         run: |
           docker compose -f deploy/docker-compose.yml --env-file deploy/.env ps -a > reports/compose/ps.txt || true
           docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs --no-color > reports/compose/logs.txt || true
+          if [ "${{ job.status }}" != "success" ]; then echo "::group::container state"; cat reports/compose/ps.txt; echo "::endgroup::"; echo "::group::container logs (last 80 lines each)"; docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs --no-color --tail 80 || true; echo "::endgroup::"; fi
       - name: Tear down
         if: always()
         run: docker compose -f deploy/docker-compose.yml --env-file deploy/.env down -v
