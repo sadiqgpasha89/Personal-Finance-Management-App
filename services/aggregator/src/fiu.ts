@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { decryptFI, newKeyMaterial, signDetached, verifyDetached } from './crypto.ts';
+import { decryptFI, newKeyMaterial, signDetached, verifyWithAny } from './crypto.ts';
 import type { KeyMaterial } from './crypto.ts';
 import { normalizeDeposit } from './normalize.ts';
 import type { NormAccount } from './normalize.ts';
 import { SANDBOX_FIPS } from './fip-data.ts';
 
-export interface FiuConfig { fiuId: string; apiKey: string; privatePem: string; kid: string; aaBaseUrl: string; aaPublicPem?: string }
+export interface FiuConfig { fiuId: string; apiKey: string; privatePem: string; kid: string; aaBaseUrl: string; /** Trusted AA public keys (more than one only during a rollover). Required: there is no mode that skips verification. */ aaKeys: string[] }
 const PURPOSE = { code: '102', refUri: 'https://api.rebit.org.in/aa/purpose/102.xml', text: 'Customer spending patterns, budget or other reportings', Category: { type: 'Personal Finance' } };
 
 /** Financial Information User client: talks to an AA over the ReBIT HTTP API (consent, FI request, FI fetch) and decrypts what comes back. */
 export class Fiu {
   cfg: FiuConfig;
-  constructor(cfg: FiuConfig) { this.cfg = cfg; }
+  constructor(cfg: FiuConfig) { if (!cfg.aaKeys?.length) throw new Error('Fiu needs at least one trusted AA public key; consent artefacts are never accepted unverified'); this.cfg = cfg; }
   private async call(path: string, body?: unknown) {
     const text = body !== undefined ? JSON.stringify(body) : undefined; const headers: Record<string, string> = { client_api_key: this.cfg.apiKey, ...(text ? { 'content-type': 'application/json', 'x-jws-signature': signDetached(text, this.cfg.privatePem, this.cfg.kid) } : {}) };
     const r = await fetch(this.cfg.aaBaseUrl + path, { method: text ? 'POST' : 'GET', headers, body: text, signal: AbortSignal.timeout(30_000) }); const j: any = await r.json().catch(() => ({}));
@@ -29,7 +29,7 @@ export class Fiu {
   async revoke(consentId: string) { await this.call('/Consent/revoke', { consentId }); }
   async fetchAccounts(consentId: string, range: { from: string; to: string }): Promise<NormAccount[]> {
     const consent = await this.call(`/Consent/${consentId}`); if (consent.status !== 'ACTIVE') throw Object.assign(new Error(`Consent is ${consent.status}`), { status: 403, code: 'consent_not_active' });
-    if (this.cfg.aaPublicPem && !verifyDetached(JSON.stringify(consent.ConsentDetail), consent.signedConsent, this.cfg.aaPublicPem)) throw Object.assign(new Error('Consent artefact signature did not verify'), { status: 502, code: 'bad_consent_signature' });
+    if (!verifyWithAny(JSON.stringify(consent.ConsentDetail), consent.signedConsent, this.cfg.aaKeys)) throw Object.assign(new Error('Consent artefact signature did not verify'), { status: 502, code: 'bad_consent_signature' });
     const km: KeyMaterial = newKeyMaterial();
     const req = await this.call('/FI/request', { ver: '2.0.0', timestamp: new Date().toISOString(), txnid: randomUUID(), FIDataRange: range, Consent: { id: consentId, digitalSignature: consent.signedConsent },
       KeyMaterial: { cryptoAlg: 'ECDHE', curve: 'Curve25519', params: '', DHPublicKey: { expiry: new Date(Date.now() + 3600e3).toISOString(), Parameter: '', KeyValue: km.publicKey }, Nonce: km.nonce } });

@@ -1,0 +1,14 @@
+{
+  "ver": "2.0.0",
+  "timestamp": "{{timestamp}}",
+  "txnid": "{{txnid}}",
+  "Notifier": {
+    "type": "AA",
+    "id": "{{notifier}}"
+  },
+  "ConsentStatusNotification": {
+    "consentId": "{{consentId}}",
+    "consentHandle": "{{handle}}",
+    "consentStatus": "PAUSED"
+  }
+}

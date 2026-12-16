@@ -1,0 +1,185 @@
+[
+  {
+    "name": "no envelope",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "{{timestamp}}",
+      "txnid": "{{txnid}}",
+      "Notifier": {
+        "type": "AA",
+        "id": "a"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "status not recognised",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "{{timestamp}}",
+      "txnid": "{{txnid}}",
+      "Notifier": {
+        "type": "AA",
+        "id": "{{notifier}}"
+      },
+      "ConsentStatusNotification": {
+        "consentId": "{{consentId}}",
+        "consentHandle": "{{handle}}",
+        "consentStatus": "MAYBE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "no txnid",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "{{timestamp}}",
+      "Notifier": {
+        "type": "AA",
+        "id": "{{notifier}}"
+      },
+      "ConsentStatusNotification": {
+        "consentId": "{{consentId}}",
+        "consentHandle": "{{handle}}",
+        "consentStatus": "ACTIVE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "txnid with spaces",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "{{timestamp}}",
+      "txnid": "has space",
+      "Notifier": {
+        "type": "AA",
+        "id": "{{notifier}}"
+      },
+      "ConsentStatusNotification": {
+        "consentId": "{{consentId}}",
+        "consentHandle": "{{handle}}",
+        "consentStatus": "ACTIVE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "timestamp not a date",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "yesterday",
+      "txnid": "{{txnid}}",
+      "Notifier": {
+        "type": "AA",
+        "id": "{{notifier}}"
+      },
+      "ConsentStatusNotification": {
+        "consentId": "{{consentId}}",
+        "consentHandle": "{{handle}}",
+        "consentStatus": "ACTIVE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "notifier is not an AA",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "{{timestamp}}",
+      "txnid": "{{txnid}}",
+      "Notifier": {
+        "type": "FIP",
+        "id": "x"
+      },
+      "ConsentStatusNotification": {
+        "consentId": "{{consentId}}",
+        "consentHandle": "{{handle}}",
+        "consentStatus": "ACTIVE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "version malformed",
+    "body": {
+      "ver": "two",
+      "timestamp": "{{timestamp}}",
+      "txnid": "{{txnid}}",
+      "Notifier": {
+        "type": "AA",
+        "id": "{{notifier}}"
+      },
+      "ConsentStatusNotification": {
+        "consentId": "{{consentId}}",
+        "consentHandle": "{{handle}}",
+        "consentStatus": "ACTIVE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "consent id malformed",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "{{timestamp}}",
+      "txnid": "{{txnid}}",
+      "Notifier": {
+        "type": "AA",
+        "id": "{{notifier}}"
+      },
+      "ConsentStatusNotification": {
+        "consentId": "bad id!",
+        "consentHandle": "{{handle}}",
+        "consentStatus": "ACTIVE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "handle missing",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "{{timestamp}}",
+      "txnid": "{{txnid}}",
+      "Notifier": {
+        "type": "AA",
+        "id": "{{notifier}}"
+      },
+      "ConsentStatusNotification": {
+        "consentId": "{{consentId}}",
+        "consentStatus": "ACTIVE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  },
+  {
+    "name": "approval without a consent id",
+    "body": {
+      "ver": "2.0.0",
+      "timestamp": "{{timestamp}}",
+      "txnid": "{{txnid}}",
+      "Notifier": {
+        "type": "AA",
+        "id": "{{notifier}}"
+      },
+      "ConsentStatusNotification": {
+        "consentId": null,
+        "consentHandle": "{{handle}}",
+        "consentStatus": "ACTIVE"
+      }
+    },
+    "status": 400,
+    "code": "bad_notification"
+  }
+]

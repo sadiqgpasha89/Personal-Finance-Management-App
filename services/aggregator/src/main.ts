@@ -6,25 +6,39 @@ import { createService, HttpError } from '../../../packages/shared/src/server.ts
 import type { Route } from '../../../packages/shared/src/server.ts';
 import { env, assertIdentityTrusted, identityFromEnv, trustFromEnv } from '../../../packages/shared/src/index.ts';
 import type { Trust } from '../../../packages/shared/src/index.ts';
-import { kidOf, newRsa, verifyDetached } from './crypto.ts';
+import { kidOf, newRsa, verifyWithAny } from './crypto.ts';
+import { pemBlocks, SANDBOX_API_KEY, SANDBOX_FIU_ID, validateLive } from './trust.ts';
+import { NotifyError, parseNotification, transition } from './notify.ts';
 import { Fiu } from './fiu.ts';
 import { AA_HANDLES, SANDBOX_FIPS } from './fip-data.ts';
 import { sandboxRoutes } from './sandbox/aa.ts';
 
-export function buildAggregator(o: { port: number; trust: Trust; dataDir: string; mode: 'sandbox' | 'live'; publicUrl: string; allowedRedirectOrigins: string[]; aaBaseUrl?: string; fiuId?: string; apiKey?: string; privatePem?: string; aaPublicPem?: string; redirectTemplate?: string; now?: () => Date }) {
+export function buildAggregator(o: { port: number; trust: Trust; dataDir: string; mode: 'sandbox' | 'live'; publicUrl: string; allowedRedirectOrigins: string[]; aaBaseUrl?: string; fiuId?: string; kid?: string; apiKey?: string; privatePem?: string; aaPublicPem?: string; redirectTemplate?: string; now?: () => Date }) {
   fs.mkdirSync(o.dataDir, { recursive: true }); const db = new DatabaseSync(path.join(o.dataDir, 'aggregator.db')); db.exec('PRAGMA journal_mode=WAL');
   // Only consent metadata lives here. Account and transaction data is fetched on demand and returned to the caller, never stored.
   db.exec(`CREATE TABLE IF NOT EXISTS consents(id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, wid INTEGER NOT NULL, aa_handle TEXT NOT NULL, handle TEXT NOT NULL UNIQUE, consent_id TEXT, status TEXT NOT NULL, mobile_masked TEXT, created_at TEXT NOT NULL, expires_at TEXT, last_sync_at TEXT, range_from TEXT)`);
   // Consent lifecycle, kept durably: every state change with the evidence the AA gave. No financial data goes in here.
   db.exec(`CREATE TABLE IF NOT EXISTS consent_events(id INTEGER PRIMARY KEY, consent_row TEXT NOT NULL, at TEXT NOT NULL, event TEXT NOT NULL, from_status TEXT, to_status TEXT, aa_status TEXT, detail TEXT)`);
   for (const [col, ddl] of [['revoke_requested_at', 'TEXT'], ['revoke_attempts', 'INTEGER NOT NULL DEFAULT 0'], ['last_error', 'TEXT'], ['remote_status', 'TEXT'], ['remote_checked_at', 'TEXT'], ['confirmed_revoked_at', 'TEXT']]) if (!(db.prepare('PRAGMA table_info(consents)').all() as any[]).some((x) => x.name === col)) db.exec(`ALTER TABLE consents ADD COLUMN ${col} ${ddl}`);
-  let privatePem = o.privatePem, publicPem = ''; const keyFile = path.join(o.dataDir, 'fiu-key.json');
-  if (!privatePem) { if (o.mode === 'live') throw new Error('FIU_PRIVATE_KEY_PEM is required in live mode'); if (fs.existsSync(keyFile)) ({ privatePem, publicPem } = JSON.parse(fs.readFileSync(keyFile, 'utf8'))); else { const k = newRsa(); privatePem = k.privatePem; publicPem = k.publicPem; fs.writeFileSync(keyFile, JSON.stringify(k), { mode: 0o600 }); } }
-  const { createPublicKey, createPrivateKey } = require_crypto(); if (!publicPem) publicPem = createPublicKey(createPrivateKey(privatePem!)).export({ type: 'spki', format: 'pem' }) as string;
-  const apiKey = o.apiKey ?? 'sandbox-api-key'; const fiuId = o.fiuId ?? 'LEDGERLY-FIU';
+  // Live and sandbox trust are built separately and never share keys: live validates everything up front and never touches the sandbox key file.
+  const keyFile = path.join(o.dataDir, 'fiu-key.json'); let privatePem: string, publicPem: string, kid: string, aaKeys: string[];
+  const live = o.mode === 'live' ? validateLive({ privatePem: o.privatePem, aaPublicPem: o.aaPublicPem, apiKey: o.apiKey, fiuId: o.fiuId, aaBaseUrl: o.aaBaseUrl, redirectTemplate: o.redirectTemplate, publicUrl: o.publicUrl, allowedRedirectOrigins: o.allowedRedirectOrigins, kid: o.kid }, o.now?.()) : null;
+  if (live) {
+    if (fs.existsSync(keyFile) && (JSON.parse(fs.readFileSync(keyFile, 'utf8')).publicPem === live.publicPem)) throw new Error('Live mode cannot start: the FIU key is the same as the sandbox key found in the data directory');
+    ({ privatePem, publicPem, kid, aaKeys } = live); for (const n of live.notes) console.warn(JSON.stringify({ level: 'warn', service: 'aggregator', msg: n }));
+  } else {
+    privatePem = o.privatePem ?? ''; publicPem = '';
+    if (!privatePem) { if (fs.existsSync(keyFile)) ({ privatePem, publicPem } = JSON.parse(fs.readFileSync(keyFile, 'utf8'))); else { const k = newRsa(); privatePem = k.privatePem; publicPem = k.publicPem; fs.writeFileSync(keyFile, JSON.stringify(k), { mode: 0o600 }); } }
+    const { createPublicKey, createPrivateKey } = require_crypto(); if (!publicPem) publicPem = createPublicKey(createPrivateKey(privatePem)).export({ type: 'spki', format: 'pem' }) as string;
+    kid = kidOf(publicPem); aaKeys = [];
+  }
+  const apiKey = live?.apiKey ?? o.apiKey ?? SANDBOX_API_KEY; const fiuId = live?.fiuId ?? o.fiuId ?? SANDBOX_FIU_ID;
   const sandbox = o.mode === 'sandbox' ? sandboxRoutes({ fiuApiKey: apiKey, fiuPublicPem: publicPem, fiuWebhook: `http://127.0.0.1:${o.port}/v1/webhooks/aa/consent`, allowedRedirectOrigins: o.allowedRedirectOrigins, now: o.now }) : null;
-  const aaBase = o.aaBaseUrl ?? `http://127.0.0.1:${o.port}/sandbox-aa`;
-  const fiu = new Fiu({ fiuId, apiKey, privatePem: privatePem!, kid: kidOf(publicPem), aaBaseUrl: aaBase, aaPublicPem: o.aaPublicPem ?? sandbox?.publicPem });
+  if (!live) aaKeys = o.aaPublicPem ? pemBlocks(o.aaPublicPem) : [sandbox!.publicPem];
+  const aaBase = live?.aaBaseUrl ?? o.aaBaseUrl ?? `http://127.0.0.1:${o.port}/sandbox-aa`;
+  const fiu = new Fiu({ fiuId, apiKey, privatePem, kid, aaBaseUrl: aaBase, aaKeys });
+  // Every notification is recorded, accepted or not, against the consent it names. The primary key is what stops a replay.
+  db.exec(`CREATE TABLE IF NOT EXISTS webhook_receipts(txnid TEXT PRIMARY KEY, received_at TEXT NOT NULL, notified_at TEXT, notifier TEXT, handle TEXT, consent_row TEXT, user_id INTEGER, wid INTEGER, status_from TEXT, status_to TEXT, outcome TEXT NOT NULL, detail TEXT)`);
   const mine = (userId: number | undefined, id: string) => { const r = db.prepare('SELECT * FROM consents WHERE id=? AND user_id=?').get(id, userId ?? -1) as any; if (!r) throw new HttpError(404, 'not_found', 'Consent not found'); return r; };
   const nowIso = () => (o.now?.() ?? new Date()).toISOString();
   const ACTION = (aa: string) => `Ledgerly has stopped fetching your data, but ${aa} has not confirmed that the consent is withdrawn. Open your Account Aggregator app and revoke the consent for Ledgerly, then check again.`;
@@ -93,12 +107,26 @@ export function buildAggregator(o: { port: number; trust: Trust; dataDir: string
     { method: 'DELETE', path: '/v1/consents/:id', callers: ['core'], handler: (c) => wrap(async () => { const r = await revokeConsent(mine(c.claims!.sub, c.params[0])); return { ok: r.status === 'REVOKED', remote_revoked: r.status === 'REVOKED', ...view(r) }; }) },
     { method: 'GET', path: '/v1/consents/:id/events', callers: ['core'], handler: (c) => { const r = mine(c.claims!.sub, c.params[0]); return { items: db.prepare('SELECT at,event,from_status,to_status,aa_status,detail FROM consent_events WHERE consent_row=? ORDER BY id').all(r.id) }; } },
     { method: 'POST', path: '/v1/webhooks/aa/consent', auth: 'none', handler: (c) => {
-      if (!sandbox || !verifyDetached(c.raw, c.req.headers['x-jws-signature'] as string, o.aaPublicPem ?? sandbox.publicPem)) throw new HttpError(401, 'bad_signature', 'Invalid notification signature');
-      const n = c.body.ConsentStatusNotification; if (!n?.consentHandle) throw new HttpError(400, 'bad_request', 'Malformed notification');
-      // A late or replayed notification must never reopen a consent the user is withdrawing.
-      const cur = db.prepare('SELECT * FROM consents WHERE handle=?').get(n.consentHandle) as any; if (!cur) return { ok: true };
-      if (['REVOKE_PENDING', 'REVOCATION_FAILED', 'REVOKED'].includes(cur.status)) { if (n.consentStatus === 'REVOKED' && cur.status !== 'REVOKED') setState(cur, 'REVOKED', 'revoked_by_notification', 'REVOKED', undefined, { confirmed_revoked_at: nowIso(), last_error: null }); return { ok: true }; }
-      setState(cur, n.consentStatus, 'notification', String(n.consentStatus), undefined, { consent_id: n.consentId ?? cur.consent_id }); return { ok: true };
+      // 1. Signature over the exact bytes received, against the trusted AA keys of this mode only. Nothing else is looked at before this passes.
+      if (!verifyWithAny(c.raw, c.req.headers['x-jws-signature'] as string, aaKeys)) throw new HttpError(401, 'bad_signature', 'Invalid notification signature');
+      const nowMs = (o.now?.() ?? new Date()).getTime();
+      let n; try { n = parseNotification(c.body, nowMs); } catch (e) { if (e instanceof NotifyError) throw new HttpError(e.status, e.code, e.message); throw e; }
+      const ack = { ver: n.ver, timestamp: new Date(nowMs).toISOString(), txnid: n.txnid, response: 'OK' };
+      const receipt = (outcome: string, row: any, to: string | null, detail?: string) => db.prepare('INSERT INTO webhook_receipts(txnid,received_at,notified_at,notifier,handle,consent_row,user_id,wid,status_from,status_to,outcome,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(n.txnid, new Date(nowMs).toISOString(), n.timestamp, n.notifier, n.handle, row?.id ?? null, row?.user_id ?? null, row?.wid ?? null, row?.status ?? null, to, outcome, detail ?? null);
+      // 2. Replay: a transaction id is processed once. The AA retries deliveries, so a repeat is acknowledged but changes nothing.
+      if (db.prepare('SELECT 1 x FROM webhook_receipts WHERE txnid=?').get(n.txnid)) return ack;
+      db.prepare('DELETE FROM webhook_receipts WHERE received_at < ?').run(new Date(nowMs - 7 * 86_400_000).toISOString());
+      // 3. Correlate to exactly one consent by its handle (and consent id, once known) before anything changes.
+      const cur = db.prepare('SELECT * FROM consents WHERE handle=?').get(n.handle) as any;
+      if (!cur) { receipt('rejected', null, n.status, 'unknown consent handle'); throw new HttpError(404, 'unknown_handle', 'Unknown consent handle'); }
+      if (n.consentId && cur.consent_id && n.consentId !== cur.consent_id) { receipt('rejected', cur, n.status, 'consent id does not match the handle'); throw new HttpError(409, 'consent_mismatch', 'Consent id does not match the handle'); }
+      if (n.status === 'ACTIVE' && !n.consentId && !cur.consent_id) { receipt('rejected', cur, n.status, 'approved without a consent id'); throw new HttpError(400, 'bad_notification', 'An approval must carry the consent id'); }
+      // 4. Only moves the consent lifecycle allows. A consent being withdrawn can only finish being withdrawn.
+      const t = transition(cur.status, n.status);
+      if (t === 'refuse') { receipt('rejected', cur, n.status, `transition ${cur.status} -> ${n.status} is not allowed`); throw new HttpError(409, 'invalid_transition', `Consent is ${cur.status}; ${n.status} is not a valid next state`); }
+      if (t === 'noop') { receipt('noop', cur, n.status); return ack; }
+      setState(cur, n.status, 'notification', n.status, `txn ${n.txnid}`, { consent_id: n.consentId ?? cur.consent_id, ...(n.status === 'REVOKED' ? { confirmed_revoked_at: nowIso(), last_error: null } : {}) });
+      receipt('applied', cur, n.status); return ack;
     } },
     ...(sandbox?.routes ?? []),
   ];
@@ -112,6 +140,6 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
   const port = Number(env('PORT', '3201')); const mode = env('AA_MODE', 'sandbox') as 'sandbox' | 'live';
   const trust = trustFromEnv(); assertIdentityTrusted(identityFromEnv('aggregator'), trust);
   const svc = buildAggregator({ port, trust, dataDir: env('DATA_DIR', './data'), mode, publicUrl: env('PUBLIC_URL', `http://localhost:${port}`), allowedRedirectOrigins: env('ALLOWED_REDIRECT_ORIGINS', 'http://localhost:3100').split(','),
-    aaBaseUrl: process.env.AA_BASE_URL, fiuId: process.env.FIU_ID, apiKey: process.env.FIU_API_KEY, privatePem: process.env.FIU_PRIVATE_KEY_PEM?.replace(/\\n/g, '\n'), aaPublicPem: process.env.AA_PUBLIC_KEY_PEM?.replace(/\\n/g, '\n'), redirectTemplate: process.env.AA_REDIRECT_TEMPLATE });
+    aaBaseUrl: process.env.AA_BASE_URL, fiuId: process.env.FIU_ID, apiKey: process.env.FIU_API_KEY, privatePem: process.env.FIU_PRIVATE_KEY_PEM?.replace(/\\n/g, '\n'), aaPublicPem: process.env.AA_PUBLIC_KEY_PEM?.replace(/\\n/g, '\n'), redirectTemplate: process.env.AA_REDIRECT_TEMPLATE, kid: process.env.FIU_KEY_ID });
   svc.installSignals(); svc.listen();
 }

@@ -37,5 +37,10 @@ export function signDetached(body: string, privatePem: string, kid: string): str
 }
 export function verifyDetached(body: string, jws: string | undefined, publicPem: string): boolean {
   if (!jws) return false; const [h, mid, sig] = jws.split('.'); if (!h || mid !== '' || !sig) return false;
-  try { return createVerify('RSA-SHA256').update(`${h}.${b64u(body)}`).verify(createPublicKey(publicPem), Buffer.from(sig, 'base64url')); } catch { return false; }
+  try {
+    const head = JSON.parse(Buffer.from(h, 'base64url').toString('utf8')); if (head?.alg !== 'RS256') return false;   // never trust a header that names another algorithm (or "none")
+    return createVerify('RSA-SHA256').update(`${h}.${b64u(body)}`).verify(createPublicKey(publicPem), Buffer.from(sig, 'base64url'));
+  } catch { return false; }
 }
+/** True when any of the trusted AA keys verifies the signature. Several keys are trusted together only while the AA rolls its key over. */
+export const verifyWithAny = (body: string, jws: string | undefined, keys: string[]): boolean => keys.length > 0 && keys.some((k) => verifyDetached(body, jws, k));
