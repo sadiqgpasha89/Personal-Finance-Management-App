@@ -132,6 +132,7 @@ test('account deletion erases stored reports and identity hints but keeps the co
     const r = await b.call(1, '/v1/reports', { ...good, idempotency_key: key() }); assert.ok(b.svc.ledger.get(r.enquiry_id)!.report_json);
     assert.equal((await b.call(1, '/v1/users/erase', {})).erased, 1); const row = b.svc.ledger.get(r.enquiry_id)!; assert.equal(row.report_json, null); assert.equal(row.pan_last4, null);
     assert.equal(b.svc.ledger.get(r.enquiry_id)!.state, 'SUCCEEDED'); assert.equal((await b.call(2, '/v1/enquiries')).enquiries.length, 0, 'other users are not affected');
+    assert.equal(b.svc.ledger.purgeErased(), 0, 'counters are kept while cooldown and limits still need them'); (b.svc.ledger as any).now = () => Date.now() + 32 * 86_400_000; assert.equal(b.svc.ledger.purgeErased(), 1); assert.equal(b.svc.ledger.get(r.enquiry_id), undefined);
   } finally { await b.close(); }
 });
 test('the sandbox provider is only held by the cooldown, is flagged as a sample, and /provider says whether an enquiry is real', async () => {

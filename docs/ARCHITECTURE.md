@@ -132,3 +132,8 @@ Every bureau enquiry goes through a durable ledger in the bureau service (`BUREA
 * **Core.** The consent row is written before the call and linked to the outcome (`requested` → `fetched`/`reused`/`failed:<code>`). A retry with the same key resolves to the same report.
 * **Deployment limit.** The ledger is SQLite on a volume. Instances that share the volume share the ledger, but SQLite on network file systems is unreliable, so run **one bureau instance per volume** (compose does this). True multi-host replicas would need a networked database behind `Ledger`; not done.
 * **UI.** The credit page shows a sample-data notice for the sandbox provider and, for a real provider, a notice that fetching creates a real enquiry, the limits, and that a fee may apply.
+
+
+## Account deletion and retention
+
+`POST /me/delete` runs a tracked workflow (erase, anonymise, retain, withdraw bank consents, retry unfinished work) and returns a per-store report. See [DATA-RETENTION.md](DATA-RETENTION.md) for the matrix, periods and limits.

@@ -26,7 +26,9 @@ export function passwordProblem(pw: string): string | null {
 
 export function createUser(email: string, name: string, pw: string) {
   return tx(() => {
-    const u = run('INSERT INTO users(email,name,pw_hash) VALUES(?,?,?)', email, name, hashPassword(pw));
+    // SQLite would reuse the highest id after a deletion. Other services and pending deletion jobs still refer to deleted ids, so a new person must never get one.
+    const floor = (get('SELECT MAX(user_id) m FROM deletion_jobs') as { m: number | null } | undefined)?.m ?? 0;
+    const u = floor ? run('INSERT INTO users(id,email,name,pw_hash) VALUES(MAX((SELECT COALESCE(MAX(id),0) FROM users), ?)+1,?,?,?)', floor, email, name, hashPassword(pw)) : run('INSERT INTO users(email,name,pw_hash) VALUES(?,?,?)', email, name, hashPassword(pw));
     const uid = Number(u.lastInsertRowid);
     const w = run('INSERT INTO workspaces(name,owner_id) VALUES(?,?)', `${name}'s finances`, uid);
     const wid = Number(w.lastInsertRowid);

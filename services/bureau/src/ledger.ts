@@ -20,8 +20,9 @@ export function openLedger(file: string) {
   const db = new DatabaseSync(file); db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000');
   db.exec(`CREATE TABLE IF NOT EXISTS enquiries(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, wid INTEGER NOT NULL, purpose TEXT NOT NULL, idem_key TEXT NOT NULL, provider TEXT NOT NULL, sample INTEGER NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('IN_PROGRESS','SUCCEEDED','FAILED','AMBIGUOUS')), attempts INTEGER NOT NULL DEFAULT 1, pan_last4 TEXT, dob_year INTEGER, consent_version TEXT NOT NULL, consent_at TEXT NOT NULL,
-    started_at TEXT NOT NULL, lease_until TEXT, finished_at TEXT, error_code TEXT, report_json TEXT, UNIQUE(user_id, purpose, idem_key));
+    started_at TEXT NOT NULL, lease_until TEXT, finished_at TEXT, error_code TEXT, report_json TEXT, erased_at TEXT, UNIQUE(user_id, purpose, idem_key));
     CREATE INDEX IF NOT EXISTS enquiries_user ON enquiries(user_id, purpose, started_at)`);
+  if (!(db.prepare('PRAGMA table_info(enquiries)').all() as any[]).some((c) => c.name === 'erased_at')) db.exec('ALTER TABLE enquiries ADD COLUMN erased_at TEXT');
   return db;
 }
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -73,5 +74,7 @@ export class Ledger {
   get(id: number) { return this.db.prepare('SELECT * FROM enquiries WHERE id=?').get(id) as unknown as Row | undefined; }
   history(userId: number) { return this.rows(userId).map((r) => ({ id: r.id, state: r.state, sample: !!r.sample, provider: r.provider, started_at: r.started_at, finished_at: r.finished_at, error_code: r.error_code, consent_version: r.consent_version, consent_at: r.consent_at, attempts: r.attempts })); }
   /** Account deletion: drop the stored reports and the identity hints, keep the bare counters that cooldown and limits need. */
-  erase(userId: number) { return Number(this.db.prepare("UPDATE enquiries SET report_json=NULL, pan_last4=NULL, dob_year=NULL WHERE user_id=?").run(userId).changes); }
+  erase(userId: number) { return Number(this.db.prepare("UPDATE enquiries SET report_json=NULL, pan_last4=NULL, dob_year=NULL, erased_at=? WHERE user_id=?").run(iso(this.now()), userId).changes); }
+  /** Erased rows are kept only as long as the cooldown and the monthly limit need them (31 days), then removed. */
+  purgeErased() { return Number(this.db.prepare('DELETE FROM enquiries WHERE erased_at IS NOT NULL AND erased_at<=?').run(iso(this.now() - 31 * DAY)).changes); }
 }
