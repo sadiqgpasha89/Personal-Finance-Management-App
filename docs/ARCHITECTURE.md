@@ -114,3 +114,8 @@ Limits: no provider is configured by default and none was contacted by the tests
 | UPI payments | Ledgerly **does not move money**. It builds standard `upi://pay` links and QR codes for any UPI app, parses UPI bank narrations, and records payments. Real in-app payments need a PSP/TPAP licence. |
 | Goal auto-debit | In-ledger bookkeeping on the chosen date. It does **not** pull money from a bank account; that needs a bank mandate (UPI AutoPay / e-NACH). |
 | Assistant model | **Your choice in `.env`**: none (built-in rules, default), a local Ollama model, any OpenAI-compatible API, or Claude. The model only picks an intent and copies phrases; dates, tool arguments and the answer text come from code and verified data. Hosted models need `ALLOW_EXTERNAL_AI=1` plus a per-user opt-in. |
+
+
+## Aggregator live-mode trust
+
+Live mode validates its keys and endpoints at startup, always verifies the AA consent signature, and accepts only signed, fresh, non-replayed, correctly correlated and legally ordered webhook notifications. See [AA-LIVE.md](AA-LIVE.md) for configuration, key rotation and certificate rollover.

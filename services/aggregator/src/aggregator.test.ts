@@ -52,7 +52,7 @@ test('full consent and data-fetch flow through the HTTP API, with isolation betw
     assert.equal(((await u1('/v1/consents')) as any).items.length, 1); assert.equal(((await u2('/v1/consents')) as any).items.length, 0);
     await u1(`/v1/consents/${c.id}`, undefined, 'DELETE'); assert.equal(((await u1(`/v1/consents/${c.id}`)) as any).status, 'REVOKED'); await assert.rejects(u1(`/v1/consents/${c.id}/fetch`, {}), (e: any) => e.status === 409);
     // no financial data is persisted by the service
-    const tables = svc.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as any[]; assert.deepEqual(tables.map((t) => t.name).filter((n) => !n.startsWith('sqlite_')), ['consents', 'consent_events']);   // lifecycle records only; no account or transaction data
+    const tables = svc.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as any[]; assert.deepEqual(tables.map((t) => t.name).filter((n) => !n.startsWith('sqlite_')), ['consents', 'consent_events', 'webhook_receipts']);   // lifecycle and notification records only; no account or transaction data
   } finally { await svc.close(); svc.db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('the webhook rejects unsigned notifications', async () => {
