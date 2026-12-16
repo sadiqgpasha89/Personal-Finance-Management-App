@@ -16,4 +16,13 @@ describe('upgrading a database that predates the import ledger', () => {
     expect((get('SELECT COUNT(*) n FROM transactions') as any).n).toBe(4);
     (globalThis as any).__db.close(); delete (globalThis as any).__db;   // nothing deleted, including the duplicate that already existed
   });
+
+  it('links that were hidden as "revoked" before consent states existed become LOCAL_UNLINKED, never REVOKED_REMOTE', async () => {
+    delete (globalThis as any).__db; process.env.LEDGERLY_DB = join(mkdtempSync(join(tmpdir(), 'aa-mig2-')), 'old.db'); vi.resetModules(); let { run, get } = await import('./db');
+    run("INSERT INTO users(email,name,pw_hash) VALUES('m@x.test','M','x')"); run("INSERT INTO workspaces(name,owner_id) VALUES('W',1)");
+    run("INSERT INTO bank_links(workspace_id,consent_id,aa_handle,status) VALUES(1,'c1','h','REVOKED'),(1,'c2','h','ACTIVE')");
+    (globalThis as any).__db.close(); delete (globalThis as any).__db; vi.resetModules(); ({ run, get } = await import('./db'));
+    expect(get("SELECT status FROM bank_links WHERE consent_id='c1'")!.status).toBe('LOCAL_UNLINKED'); expect(get("SELECT status FROM bank_links WHERE consent_id='c2'")!.status).toBe('ACTIVE');
+    (globalThis as any).__db.close(); delete (globalThis as any).__db;
+  });
 });

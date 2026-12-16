@@ -18,6 +18,9 @@ function migrate(d: DatabaseSync) {
   const addCol = (table: string, col: string, ddl: string) => { if (!(d.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`); };
   addCol('fx_rates', 'source', 'TEXT'); addCol('fx_rates', 'effective_at', 'TEXT'); addCol('fx_rates', 'fetched_at', 'TEXT'); addCol('fx_rates', 'version', 'INTEGER NOT NULL DEFAULT 0');
   d.exec("UPDATE fx_rates SET source='demo-seed' WHERE source IS NULL");
+  // Consent lifecycle (see connections.ts). Links 'revoked' before this existed were never confirmed with the AA, so they are LOCAL_UNLINKED until reconciliation proves otherwise.
+  addCol('bank_links', 'revocation_error', 'TEXT'); addCol('bank_links', 'revoke_requested_at', 'TEXT'); addCol('bank_links', 'remote_status', 'TEXT'); addCol('bank_links', 'remote_checked_at', 'TEXT'); addCol('bank_links', 'revoke_attempts', 'INTEGER NOT NULL DEFAULT 0');
+  d.exec("UPDATE bank_links SET status='LOCAL_UNLINKED' WHERE status='REVOKED'");
   addCol('bank_links', 'lease_token', 'TEXT'); addCol('bank_links', 'lease_until', 'INTEGER'); addCol('bank_links', 'sync_cursor', 'TEXT');
   // Bring databases created before the import ledger existed up to date. OR IGNORE keeps the oldest transaction of any pre-existing duplicate group; nothing is deleted.
   d.exec('INSERT OR IGNORE INTO aa_imports(account_id,external_id,link_id,txn_id) SELECT t.account_id, t.external_id, la.link_id, MIN(t.id) FROM transactions t JOIN linked_accounts la ON la.account_id=t.account_id WHERE t.external_id IS NOT NULL AND length(t.external_id) BETWEEN 1 AND 128 GROUP BY t.account_id, t.external_id');

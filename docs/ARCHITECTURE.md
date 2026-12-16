@@ -66,6 +66,12 @@ A sync is safe to repeat, overlap and retry. Imports go through a ledger table, 
 
 Limits: the lease and ledger are tested in one process with interleaved requests and a simulated expired lease, not with two real processes on one database file. Duplicates that already existed before the ledger are left in place (the backfill keeps the oldest row in the ledger and deletes nothing).
 
+### Consent withdrawal
+
+Unlinking a bank is a request to the Account Aggregator (AA), and the AA, not Ledgerly, decides whether the consent is gone. A link moves `ACTIVE → REVOKE_PENDING` the moment the user asks, and from that moment every sync is refused locally (and the aggregator refuses its fetch too), whatever happens next. It becomes **`REVOKED_REMOTE` only when the AA itself reports the consent `REVOKED`**; the aggregator makes that call by revoking at the AA and then reading the consent back. If the revoke call fails or times out the link is `REVOCATION_FAILED` (the error is stored with credentials stripped), and if the AA accepts the call but still reports the consent active it stays `REVOKE_PENDING`. In both cases the user sees what is still needed (retry, or revoke in the AA app), gets a notification, and the unlink button becomes "Retry withdrawal". Repeating the request is the retry and is a no-op once confirmed. Older links that were hidden as revoked without any confirmation are `LOCAL_UNLINKED` until reconciliation settles them. `reconcile` asks the AA for the real status (also after a restart: the state is in the database); the scheduler reconciles all open links and retries unfinished withdrawals up to 6 times. A late "approved" notification can never reopen a consent being withdrawn. The aggregator keeps `consent_events` (time, event, old and new state, the AA's reported status, a short detail) and the core writes each state change to the audit log.
+
+Limits: only the sandbox AA was exercised. The live `/Consent/revoke` call and the read-back are written to the AA contract the client already uses but were not run against a real partner; until they are, expect live withdrawals to end in `REVOKE_PENDING` or `REVOCATION_FAILED` with the manual step shown, and to settle when the user revokes in the AA app and reconciliation sees it.
+
 ### Exchange rates
 
 Rates are **units of currency per 1 USD** (USD = 1); `rate(from, to)` is the multiplier from `from` to `to`, and amounts are converted in minor units (JPY has none, INR has paise). There are two layers, implemented in `app/src/lib/fx.ts`:

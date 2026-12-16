@@ -1,4 +1,5 @@
 import { refreshRates } from './fx';
+import { reconcileAll } from './connections';
 import { all, Row } from './db';
 import { Ctx, ctxForUser } from './auth';
 import { runTool, toolDefs } from './chat/tools';
@@ -18,7 +19,7 @@ import type { ServiceClaims } from '../../../packages/shared/src/svcauth';
 interface Route { method: 'GET' | 'POST'; path: string; callers: readonly string[]; user: boolean; run: (claims: ServiceClaims, body: any, c: Ctx | null) => Response | Promise<Response> }
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 export const INTERNAL_ROUTES: readonly Route[] = [
-  { method: 'POST', path: '/internal/jobs/run-due', callers: ['scheduler'], user: false, run: async () => { const fx = await refreshRates(); const goals = runAllDueGoalSchedules(); const links = await syncStaleLinks(); return json(200, { goals, links, fx, at: new Date().toISOString() }); } },
+  { method: 'POST', path: '/internal/jobs/run-due', callers: ['scheduler'], user: false, run: async () => { const fx = await refreshRates(); const goals = runAllDueGoalSchedules(); const consent = await reconcileAll(); const links = await syncStaleLinks(); return json(200, { goals, links, consent, fx, at: new Date().toISOString() }); } },
   { method: 'GET', path: '/internal/tools', callers: ['assistant'], user: true, run: () => json(200, { tools: toolDefs() }) },
   { method: 'POST', path: '/internal/tools/run', callers: ['assistant'], user: true, run: (_cl, body, c) => { const r = runTool(c!, String(body.name ?? ''), body.input); return json(r.ok ? 200 : 400, r); } },
   { method: 'GET', path: '/internal/entities', callers: ['assistant'], user: true, run: (_cl, _b, c) => json(200, entities(c!)) },
