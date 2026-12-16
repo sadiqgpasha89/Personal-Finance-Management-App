@@ -3,9 +3,15 @@ import os, sys, tempfile
 sys.path.insert(0, os.path.dirname(__file__))
 from kit import *
 import diagrams as D
+import meta
+from register import REGISTER
 
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, "..", "Ledgerly-Intelligence-Guide.pdf")
-TESTS = os.environ.get("LEDGERLY_TEST_COUNT", "150+")
+TESTS = os.environ.get("LEDGERLY_TEST_COUNT", "")
+if not TESTS.isdigit(): sys.exit("Set LEDGERLY_TEST_COUNT to the verified test count (see app/docs/README.md): the guide states it.")
+SRC_HASH = meta.source_hash()
+COMMIT = meta.git("rev-parse", "--short", "HEAD") or "unknown"
+BUILD_DATE = os.environ.get("LEDGERLY_BUILD_DATE") or meta.git("log", "-1", "--format=%cs") or "unknown"
 c = lambda t: f"<font face='DejaVu-Mono' size='7.6'>{esc(t)}</font>"
 tmp = tempfile.mkdtemp(); fc, dc = os.path.join(tmp, "forecast.png"), os.path.join(tmp, "debt.png")
 D.chart_forecast(fc); D.chart_debt(dc)
@@ -14,9 +20,9 @@ st = []
 # ------------------------------------------------------------------ cover
 st += [Spacer(1, 70 * mm), P("Ledgerly", "title"), sp(4), P("Intelligence Guide", "title"), sp(10),
        P("Every algorithm and agentic solution inside the app: how it works, how to use it, and where it stops being reliable.", "sub"), sp(40 * mm / 2.8)]
-st += table([["Version", "2.0 (matches plan.md §24-27: adds services, cards, UPI, Account Aggregator, credit, on-device Llama)"], ["Date", "2026-11-01"], ["Audience", "Users who want to understand the numbers, and engineers who will extend or audit them"],
-             ["Source of truth", "src/lib/domain/*.ts (algorithms), src/lib/chat/*.ts (assistant). File names are given for every section."]], [.22, .78], header=False)
-st += [Spacer(1, 20 * mm)] + callout("note", "Plain reading of the word “ML”: Ledgerly trains no models. Almost everything “intelligent” here is deterministic rules and simple statistics, chosen because they are explainable and testable. The one learned model is Llama 3.2 1B, running on your own server as the assistant’s language reader (an optional external Claude model exists but is off by default). This guide labels every component with its true family so nothing is oversold.")
+st += table([["Version", "3.0. Describes the current services (aggregator, bureau, assistant, scheduler), the configurable assistant provider with per-user consent, and data retention."], ["Built", f"{BUILD_DATE}, on top of commit {COMMIT}"], ["Verified tests", f"{TESTS} core tests passed when this was built (plus the service suites run by test:all)"], ["Source fingerprint", f"{SRC_HASH[:16]}… (covers {len(meta.source_files())} files; CI fails if the code changes and this PDF is not rebuilt)"], ["Audience", "Users who want to understand the numbers, and engineers who will extend or audit them"],
+             ["Source of truth", "src/lib/domain/*.ts (algorithms), src/lib/chat/*.ts (assistant), services/*/src (services). File names are given for every section."]], [.22, .78], header=False)
+st += [Spacer(1, 20 * mm)] + callout("note", "Plain reading of the word “ML”: Ledgerly trains no models. Almost everything “intelligent” here is deterministic rules and simple statistics, chosen because they are explainable and testable. The only language model is optional and chosen by the operator (a local model, a hosted API, or none); the built-in rules answer by default, and an external model is used only with the operator’s switch and your own opt-in. This guide labels every component with its true family and its status (real computation, estimate, synthetic data or sandbox only) so nothing is oversold.")
 from reportlab.platypus import NextPageTemplate
 st.insert(0, NextPageTemplate("main")); st.append(PageBreak())
 
@@ -31,12 +37,12 @@ st += table([["Family", "What it means here", "Examples", "How to trust it"],
              ["<b>Deterministic</b>", "Exact arithmetic or text processing. Same input always gives the same output.", "Money rounding, loan payment, debt payoff simulation, budget rollover, CSV parsing", "Verify with a calculator. Covered by unit tests."],
              ["<b>Heuristic / statistical</b>", "Hand-set thresholds and simple statistics (medians, tolerances, weighted averages). Explainable but not fitted to data.", "Subscription detection, anomaly flags, forecast band, health score, offer scoring", "Read the “why” text shown with each result. Thresholds are listed in this guide."],
              ["<b>Rule-learning</b>", "The system remembers your corrections and applies them next time. No model training.", "Merchant memory, saved import mappings", "Behaviour changes only when you correct something."],
-             ["<b>Language model (agentic)</b>", "A language model reads the question and picks the tool. Figures still come from the database via tools.", "Llama 3.2 1B on-device assistant (optional external Claude)", "Check key figures on the relevant page; the answer lists which data it looked at."]], [.17, .33, .30, .20])
+             ["<b>Language model (agentic)</b>", "A language model reads the question and picks the tool. Figures still come from the database via tools.", "Optional language model (local, hosted or none) behind the same read-only tools", "Check key figures on the relevant page; the answer lists which data it looked at."]], [.17, .33, .30, .20])
 st += [H3("Design principles that run through everything")]
 st += bullets(["<b>Explain, don’t just score.</b> Safe-to-spend shows its subtraction, health score shows factors, insights list evidence, offers show why and how the estimate was made.",
                "<b>Money is exact.</b> Integer minor units (cents), half-even rounding, largest-remainder splitting, FX frozen at the time of entry.",
                "<b>Conservative automation.</b> A category is only applied automatically at confidence ≥ 0.90. Anything weaker is left for you.",
-               "<b>The model never gets raw access.</b> The assistant calls 12 read-only, workspace-scoped, validated tools and cannot write.",
+               "<b>The model never gets raw access.</b> The assistant calls 17 read-only, workspace-scoped, validated tools and cannot write.",
                "<b>Works offline.</b> Every assistant feature has a built-in fallback, so a missing key or outage never breaks the app."])
 st += [CondPageBreak(110 * mm), H3("Architecture at a glance")]
 st += fig(D.architecture(), "Figure 1. Layers. The algorithms in src/lib/domain are pure functions with no database or network access; services feed them data.")
@@ -50,7 +56,7 @@ inv = [["ID", "Component", "Family", "Source file", "Section"],
        ["A11", "Budget rollover", "Deterministic", "domain/budget.ts", "5.3"], ["A12", "Goal and sinking-fund funding rate", "Deterministic", "domain/budget.ts", "5.4"],
        ["A13", "Financial health score", "Weighted heuristic", "domain/analytics.ts", "5.5"], ["A14", "Debt payoff: avalanche vs snowball", "Simulation", "domain/debt.ts", "6.1"],
        ["A15", "Loan amortization", "Deterministic", "domain/amortization.ts", "6.2"], ["A16", "Money arithmetic (rounding, allocation, FX)", "Deterministic", "domain/money.ts", "6.3"],
-       ["A17", "Offer matching and valuation", "Rules + scoring", "domain/offers.ts, offers.ts", "7"], ["B1", "On-device Llama assistant (planner)", "Small language model + code", "services/assistant", "9"], ["B4", "Optional Claude agent (off by default)", "External language model", "chat/agent.ts", "10"],
+       ["A17", "Offer matching and valuation", "Rules + scoring", "domain/offers.ts, offers.ts", "7"], ["B1", "Assistant service and planner (provider-agnostic)", "Optional language model + code", "services/assistant", "9"], ["B4", "Optional Claude provider (off by default)", "External language model", "chat/agent.ts", "10"],
        ["B2", "Tool layer (17 tools)", "Deterministic, validated", "chat/tools.ts", "10.3"], ["B3", "Offline assistant engine", "Rule-based NLU", "chat/local.ts", "11"],
        ["A19", "UPI links, QR and narration parsing", "Deterministic + heuristic", "domain/upi.ts", "3.7"], ["A20", "Card utilization, expiry and fee waiver", "Deterministic", "domain/cards.ts, cards.ts", "5.6"], ["A21", "Scheduled goal contributions", "Deterministic scheduler", "goalsched.ts", "5.7"],
        ["A22", "Account Aggregator FIU client and FI decryption", "Protocol + cryptography", "services/aggregator", "14.2"], ["A23", "Credit report factors and estimate", "Weighted heuristic", "services/bureau", "14.3"]]
@@ -67,7 +73,7 @@ st += table([["You want to…", "Go to", "Algorithms at work", "What to do"],
              ["Pay off debt faster", "Debt", "A14 A15", "Enter an extra monthly amount and compare plans."],
              ["Check overall health", "Dashboard", "A13", "Read each factor’s note to see what moves the score."],
              ["Find savings on products", "Offers", "A17", "Open “Why you’re seeing this”, compare terms, save or hide."],
-             ["Ask a question in plain words", "Assistant", "B1 B2 B3", "Type a question; the on-device Llama model reads it, nothing leaves your server. Past chats are saved on the left."], ["Pay someone or a bill by UPI", "UPI, Bills", "A19", "Create the link/QR, pay in your UPI app, record it (the 12-digit reference prevents double counting)."], ["Track cards and due dates", "Cards", "A20", "Add each card (last 4 digits only), link it to an account, watch utilization and expiry."], ["Save automatically for a goal", "Goals → Auto-save", "A21", "Pick amount, repeat, first date and source account."], ["Pull several banks at once", "Bank links", "A22", "Enter your mobile, approve at your Account Aggregator, press Sync."], ["See your credit score", "Credit score", "A23", "Give consent, enter PAN (not stored) and fetch."]], [.24, .21, .15, .40])
+             ["Ask a question in plain words", "Assistant", "B1 B2 B3", "Type a question. By default built-in rules answer and nothing leaves your server; the banner shows if an operator configured a model. Past chats are saved on the left."], ["Pay someone or a bill by UPI", "UPI, Bills", "A19", "Create the link/QR, pay in your UPI app, record it (the 12-digit reference prevents double counting)."], ["Track cards and due dates", "Cards", "A20", "Add each card (last 4 digits only), link it to an account, watch utilization and expiry."], ["Save automatically for a goal", "Goals → Auto-save", "A21", "Pick amount, repeat, first date and source account."], ["Pull several banks at once", "Bank links", "A22", "Enter your mobile, approve at your Account Aggregator, press Sync."], ["See your credit score", "Credit score", "A23", "Give consent, enter PAN (not stored) and fetch."]], [.24, .21, .15, .40])
 
 # ------------------------------------------------------------------ Part 3 ingestion
 st += H1("3  Ingestion and categorization")
@@ -250,41 +256,45 @@ st += callout("warn", "Estimates are illustrative arithmetic on your history, th
 
 # ------------------------------------------------------------------ Part 8 agentic overview
 st += H1("8  Agentic solutions: the assistant")
-st += [P("The Assistant answers questions about your own data in plain language. It is a <b>tool-using agent</b>: it decides which data lookups to run, reads their results and reports them. By default the language model is <b>Llama 3.2 1B Instruct running on your own server</b> (4-bit, through llama.cpp), so questions, figures and chat history never leave it. Three engines sit behind the same read-only tools:")]
-st += fig(D.routing(), "Figure 6. Which engine answers. The Llama assistant service is the default; the built-in rules are the safety net; external Claude exists only if an operator switches it on.")
-st += table([["", "On-device Llama 3.2 1B (default)", "Built-in rules", "Claude Haiku 5.5 (optional, off)"], ["Understanding", "Intent and phrases from free-form wording, follow-ups (“and the month before?”)", "Keywords, synonyms, date phrases; one question at a time", "Free-form language, multi-step reasoning"],
-             ["Chat history", "Saved in the assistant's own SQLite file, per user, deletable", "None", "None"], ["Data leaves the server", "Never", "Never", "Yes: question and tool results go to Anthropic"], ["Needs", "The model file (0.8 GB) and ~1.5 GB RAM", "Nothing", "ALLOW_EXTERNAL_AI=1, ASSISTANT_PROVIDER=anthropic, a key, and the user's opt-in"], ["Speed", "About 3-6 s per question on CPU", "Instant", "1-3 s"]], [.16, .32, .24, .28])
-st += [P("<b>A note on the model name.</b> Llama 3.1 comes in 8B, 70B and 405B sizes; the 1B and 3B models are part of Llama 3.2, so Llama 3.2 1B Instruct is what ships here. It is used under the Llama 3.2 Community License (“Built with Llama”).")]
+st += [P("The Assistant answers questions about your own data in plain language. It is a <b>tool-using agent</b>: it decides which data lookups to run, reads their results and reports them. <b>Which model, if any, reads your question is an operator setting</b> (" + c("ASSISTANT_PROVIDER") + " in the environment), not something this guide can assume. With nothing set, the built-in rules answer and no data leaves your server. Whatever answers, the same read-only tools supply every figure:")]
+st += fig(D.routing(), "Figure 6. Which engine answers. The default is the built-in rules; a model is used only if the operator configures one, and an external one only with the user's opt-in. Any failure falls back to the rules.")
+st += table([["Provider", "Who answers", "Where your data goes", "What it needs"],
+             ["unset (default)", "Built-in rules, run through the assistant service so chat history is saved", "Nowhere: nothing leaves the deployment", "Nothing"],
+             ["rules", "Built-in rules inside core only; the assistant service is not used", "Nowhere", "Nothing"],
+             ["ollama", "A model you serve with Ollama, planned by the assistant service", "Stays on the machine running Ollama (a local host)", "ASSISTANT_MODEL (a tag from " + c("ollama list") + "); a local Ollama"],
+             ["openai", "Any OpenAI-compatible API: OpenAI, LM Studio, vLLM, OpenRouter, Groq …", "A local host keeps it there. A non-local host receives the question and tool results", "ASSISTANT_MODEL; for a non-local host also ALLOW_EXTERNAL_AI=1, ASSISTANT_API_KEY and the user's opt-in"],
+             ["anthropic", "Claude, called directly by core (section 10)", "Anthropic receives the question and tool results", "ANTHROPIC_API_KEY, ALLOW_EXTERNAL_AI=1 and the user's opt-in"]], [.14, .30, .28, .28])
+st += [P("<b>Consent.</b> Two switches must both be on before any text leaves your deployment: the operator's " + c("ALLOW_EXTERNAL_AI=1") + " and the user's own choice under Profile → Privacy choices (stored as " + c("profiles.ai_assistant") + ", off by default). If either is off the app answers with the built-in rules. The Assistant page shows a status banner (provider, engine, model, whether it runs on this server, and whether an external AI is involved) so you can see which case you are in.")]
 st += H2("8.1  What “agentic” means here, and what it does not")
 st += bullets(["<b>Does:</b> choose among read-only tools, run them for the signed-in user, and report which data it looked at.",
-               "<b>Does not:</b> write or change data, run code, browse the web, or act without you asking. The worst a mistaken answer can do is be wrong; it cannot move money or edit records."])
+               "<b>Does not:</b> write or change data, run code, browse the web, or act without you asking. The worst a mistaken answer can do is be wrong; it cannot move money or edit records.",
+               "<b>The model never writes the numbers.</b> It picks an intent and copies a few phrases from your question. Dates, tool arguments and the wording of the answer come from code and the tool results."])
 st += H2("8.2  End-to-end flow")
-st += fig(D.agent_sequence(), "Figure 7. One question through the Llama service.")
+st += fig(D.agent_sequence(), "Figure 7. One question through the assistant service. The model step exists only when a provider is configured; otherwise rules produce the same form.")
 st += [P("Core checks you are signed in, validates the message (1-2,000 characters) and limits you to 30 questions a minute before calling the assistant service with a short-lived token that names you. The service never sees a user id from the request body.")]
 
-# ------------------------------------------------------------------ Part 9 llama
-st += H1("9  The on-device Llama assistant (B1)")
-st += facts(Family="Small language model for understanding, code for everything else", Source="services/assistant (planner.ts, compose.ts, store.ts, llm.ts)", Model="Llama 3.2 1B Instruct, Q4_K_M GGUF, 0.77 GB, llama.cpp via node-llama-cpp, CPU only", History="services/assistant data/assistant.db (SQLite): conversations and messages per user, 90-day retention by default, delete one or all")
-st += [P("A 1B-parameter model reads a sentence well enough to say <i>what the user is asking about</i>, and it can copy short phrases. It is unreliable at dates, arithmetic and free-form tool arguments. The design gives it only the jobs it can do, and makes code do the rest:")]
-st += numbered(["<b>Plan (model).</b> The model fills in a small JSON form, constrained by a grammar so it can only produce valid JSON: " + c("intent") + " (one of 19, such as spending, transactions, subscriptions, cards, upi, credit_score), " + c("category") + ", " + c("merchant") + ", " + c("period") + " (words copied from the question), " + c("sort") + ", " + c("count") + " and " + c("follow_up") + ". A prompt with a one-line description of every intent and a dozen examples steers it.",
+# ------------------------------------------------------------------ Part 9 assistant service
+st += H1("9  The assistant service and its planner (B1)")
+st += facts(Family="Optional language model for understanding, code for everything else", Source="services/assistant (planner.ts, compose.ts, store.ts, llm.ts)", Model="Whatever ASSISTANT_PROVIDER and ASSISTANT_MODEL name; none by default", History="services/assistant data/assistant.db (SQLite): conversations and messages per user, 90-day retention by default, delete one or all")
+st += [P("A language model can say <i>what the user is asking about</i> and copy short phrases. It is unreliable at dates, arithmetic and free-form tool arguments. The design therefore gives the model only the jobs it can do and makes code do the rest. When no model is configured, a rule-based reader fills the same form:")]
+st += numbered(["<b>Plan (model or rules).</b> A small JSON form: " + c("intent") + " (one of 19, such as spending, transactions, subscriptions, cards, upi, credit_score), " + c("category") + ", " + c("merchant") + ", " + c("period") + " (words copied from the question), " + c("sort") + ", " + c("count") + " and " + c("follow_up") + ". A prompt with a one-line description of every intent and a set of examples steers the model.",
                 "<b>Guard (code).</b> A few unambiguous cues override a wrong guess (“CIBIL” means credit_score, “subscription” means subscriptions, “UPI”, “cashback”, “net worth”, “received/salary”, “credit limit/utilization”).",
                 "<b>Resolve (code).</b> The period phrase becomes real dates (last month, in October, last 3 weeks); “eating out” becomes the Dining category; “swiggy” is matched against the merchants that actually exist in your data. Follow-ups reuse the previous question's resolved dates, category and merchant, and “the month before” steps back from them.",
                 "<b>Fetch (code).</b> The service calls core's read-only tool API with your token. Tool inputs are validated; results come back as formatted strings.",
                 "<b>Answer (code).</b> The reply is rendered from the verified results by hand-written templates (spending, transactions, subscriptions, cards, UPI, credit, bills, balances, safe-to-spend, with a generic renderer for the rest).",
                 "<b>Save.</b> The question, answer, the plan and the tools used are stored in the assistant's SQLite, which is how follow-ups and the chat list work."])
 st += [H3("Optional: the model writes the sentence")]
-st += [P("With " + c("ASSISTANT_LLM_HEADLINE=1") + " the model also writes a one-sentence summary above the facts. Each summary must contain only numbers that appear in the data and read like a sentence, or it is dropped. This is <b>off by default</b>: in testing the model sometimes described correct numbers wrongly (for example reading “sent ₹0.00 in 0 payments, received ₹4,279.60 in 1” as “You made 1 UPI payment”), which a number check cannot catch.")]
-st += [H3("Measured intent accuracy")]
-st += table([["Test", "Model alone", "With guards"], ["37 questions (src/eval.ts)", "33 (89%)", "35 (95%)"], ["Only the 32 not quoted in the prompt", "28 (88%)", "30 (94%)"]], [.5, .25, .25])
-st += [P("About 2.5 seconds per plan on a 32-core CPU, and 3-6 seconds for a full question. The two remaining misses were “what was my most expensive purchase” (read as trend) and an off-topic question (“what is the weather”, read as trend).")]
-st += callout("warn", "Treat these numbers as optimistic. The test set was written by the developer who wrote the prompt, several guards and examples were added after seeing which questions failed, and real users phrase things differently. Expect roughly one question in ten to be misread on phrasing it has not seen; the answer always names the data it looked at so a wrong reading is visible. A 1B model also cannot do multi-step reasoning or comparisons across tools.")
+st += [P("With " + c("ASSISTANT_LLM_HEADLINE=1") + " the model also writes a one-sentence summary above the facts, which sends the figures to it. Each summary must contain only numbers that appear in the data and read like a sentence, or it is dropped. This is <b>off by default</b>: a model can describe correct numbers wrongly (for example reading “sent ₹0.00 in 0 payments, received ₹4,279.60 in 1” as “You made 1 UPI payment”), which a number check cannot catch.")]
+st += [H3("How accurate is the planner?")]
+st += [P("This guide makes no accuracy claim for any model. Accuracy depends on the model an operator chooses, and an earlier measurement for a small on-device model was made on a question set written by the same developer who tuned the prompt, so it would not transfer. The service ships an evaluation script (" + c("services/assistant/src/eval.ts") + ", 37 questions with expected intents) so an operator can measure their own model before relying on it.")]
+st += callout("warn", "Expect some questions to be misread on phrasing a model has not seen, especially with small local models, and expect no multi-step reasoning or comparisons across tools from them. A misread is visible: the answer always names the data it looked at, so a wrong reading can be spotted and the question rephrased.")
 st += H2("9.1  Privacy and safety")
-st += bullets(["<b>Nothing leaves the server:</b> the model, the planner and the chat database all run inside your deployment; the container needs no outbound network.", "<b>Read-only:</b> there are no write tools. The service has no database access to the ledger, only the validated tool API, and every call carries a token naming one user.",
+st += bullets(["<b>With no provider, or a local one, nothing leaves your deployment:</b> the planner and the chat database run inside it. With an external provider the data flow is the one described in section 8 and 10.5, and only after the user opts in.", "<b>Read-only:</b> there are no write tools. The service has no database access to the ledger, only the validated tool API, and every call carries a token naming one user.",
                "<b>History is yours:</b> stored per user, shown in the chat list, deletable one by one or all at once, deleted with your account, pruned after 90 days of inactivity (configurable).", "<b>Prompt injection:</b> merchant names and descriptions only appear inside tool results, which the model never obeys because it does not write the answer."])
 
 # ------------------------------------------------------------------ Part 9 claude agent
-st += H1("10  The optional Claude agent, off by default (B4, B2)")
-st += [P("Kept for operators who want a stronger external model and accept that data leaves the server. It is reachable only when " + c("ASSISTANT_PROVIDER=anthropic") + " and " + c("ALLOW_EXTERNAL_AI=1") + " are set, an API key exists, and the user has ticked the opt-in in Profile. The same flag also controls the optional “Re-read with AI” on statement import. The tool layer described here (10.3) is shared by every engine.")]
+st += H1("10  The optional Claude provider, off by default (B4)")
+st += [P("One of the provider choices in section 8, for operators who want a stronger external model and accept that data leaves the server. It is reachable only when " + c("ASSISTANT_PROVIDER=anthropic") + " and " + c("ALLOW_EXTERNAL_AI=1") + " are set, " + c("ANTHROPIC_API_KEY") + " exists, and the user has ticked the opt-in in Profile. The same conditions control the optional “Re-read with AI” on statement import, which sends the statement text (long account and card numbers masked) to the model and then runs the same balance reconciliation on the result. The tool layer described here (10.3) is shared by every engine.")]
 st += H2("10.1  The loop")
 st += code("""history = last 12 chat turns
 for step in 1..6:
@@ -322,7 +332,7 @@ st += code("""search_transactions {"text":"uber","limit":3}  ->
 spending_summary {"from":"last month","to":"x"}  ->  {"error":"Invalid arguments",
  "details":["from: Use YYYY-MM-DD","to: Use YYYY-MM-DD"]}     # the model sees this and retries""")
 st += H2("10.4  Worked trace: “How much did I spend eating out last month?”")
-st += numbered(["The browser sends the question. The server checks sign-in, validates and rate-limits.", "Claude receives the system prompt, the 12 tool definitions and the question. It reasons that “eating out” maps to Dining, “last month” to 2026-10-01…2026-10-31.",
+st += numbered(["The browser sends the question. The server checks sign-in, validates and rate-limits.", "Claude receives the system prompt, the 17 tool definitions and the question. It reasons that “eating out” maps to Dining, “last month” to 2026-10-01…2026-10-31.",
                 "Illustrative (not captured live): it calls spending_summary with category “Dining” and those dates. Tool result: spent “$159.26”, 8 transactions.", "It writes: “You spent <b>$159.26</b> on dining last month across 8 transactions.” The UI shows “looked at spending” under the answer."])
 st += [P("The offline engine produces the same figure for this question (verified on the demo data): “You spent $159.26 on Dining last month across 8 transactions.”")]
 st += callout("warn", "The live Claude request path was not exercised against the real API when this was built (no key was available). The loop is covered by tests with a stubbed client: tool round trip, thinking blocks passed back, all results in one turn, bounded steps, refusal and tool-error handling. Ask one real question after setting a key.")
@@ -357,9 +367,9 @@ st += table([["Question", "Tool(s)", "Answer (abridged)"], ["How much did I spen
 
 # ------------------------------------------------------------------ Part 11 usage
 st += H1("12  Using the assistant, profile, offers and statement import")
-st += H2("12.1  Start the on-device assistant")
-st += numbered(["Download the model once: " + c("npm run model:download") + " (about 0.8 GB, Llama 3.2 1B Instruct Q4_K_M). Accepting the Llama 3.2 Community License is your responsibility.", "Start everything: " + c("npm run dev:all -- --prod") + " (or Docker Compose). The assistant service loads the model in about a second.",
-                "Open Assistant. A lock banner says “Running Llama 3.2 1B on this server”. If the service or model is missing, the banner says the built-in rules are answering and those answers are not saved to chat history.", "Your past chats appear on the left. Delete one, or all of them, at any time."])
+st += H2("12.1  Choose and check the assistant's engine")
+st += numbered(["Decide who answers. With nothing set, the built-in rules answer and nothing leaves your server. To use a model, set " + c("ASSISTANT_PROVIDER") + " (ollama, openai or anthropic) and " + c("ASSISTANT_MODEL") + " in " + c(".env") + " (local development) or " + c("deploy/.env") + " (Docker); the comments in " + c(".env.example") + " list every variable.", "For a local model, run it first (for example " + c("ollama pull <model>") + "). For a hosted or non-local API also set " + c("ASSISTANT_API_KEY") + " and " + c("ALLOW_EXTERNAL_AI=1") + ". Neither a missing model nor a missing key stops the app: it falls back to the rules.", "Start everything: " + c("npm run dev:all") + " from the repository root (or Docker Compose).",
+                "Open Assistant and read the status banner: it names the provider, the engine, the model, whether it runs on this server, and whether an external AI is involved. If the service or model cannot be reached, the banner says the built-in rules are answering.", "For an external model, each user must also tick the opt-in under Profile → Privacy choices. Your past chats appear on the left; delete one, or all of them, at any time."])
 st += H2("12.2  Good questions to ask")
 st += bullets(["“How much did I spend on groceries in October compared with September?” (Claude calls the summary twice)", "“Which subscriptions got more expensive?”", "“Show my 5 biggest purchases this month.”", "“Which bills are due before my next paycheck?”",
                "“Am I over budget anywhere?”", "“What offers fit my spending, and what would they save me?”", "“How long to clear my cards if I add $200 a month?” (points you to the Debt planner; the assistant itself is read-only)"])
@@ -374,7 +384,7 @@ st += numbered(["Open Import, choose the account the statement belongs to, then 
                 "Look through the preview (duplicates are flagged against what you already imported, so uploading overlapping months is safe), then click Import. “Undo import” removes the whole batch.", "Anything not categorized automatically appears under “Review uncategorized”; fix it once and the merchant is remembered (3.3).",
                 "If a PDF will not read well and the AI assistant is enabled, use “Re-read with AI”. Prefer OFX/QFX or CSV from your bank whenever available: they are exact."])
 st += H2("12.6  Troubleshooting")
-st += table([["Symptom", "Likely cause", "Fix"], ["Banner says built-in rules are answering", "The assistant service is down or the model file is missing", "Start the service; run npm run model:download; check /healthz on port 3203"], ["The answer is about the wrong thing", "A 1B model misread the question", "Rephrase with the topic word (cards, UPI, subscriptions) and a period; the answer lists what it looked at"],
+st += table([["Symptom", "Likely cause", "Fix"], ["Banner says built-in rules are answering", "The assistant service or the configured model cannot be reached, or the user has not opted in to an external model", "Start the service and the model (for example ollama serve); check ASSISTANT_PROVIDER / ASSISTANT_MODEL; for an external model check ALLOW_EXTERNAL_AI and the Profile opt-in; check /healthz on port 3203"], ["The answer is about the wrong thing", "The model (or rules) misread the question", "Rephrase with the topic word (cards, UPI, subscriptions) and a period; the answer lists what it looked at"],
              ["“Too many attempts”", "More than 30 questions in a minute", "Wait a moment"], ["Offers page empty", "No transactions yet", "Import transactions or load demo data"], ["A merchant is categorized wrongly", "Dictionary alias collision (see 3.1)", "Correct it once (memory) or add a rule"],
              ["“No selectable text” on a PDF", "The PDF is a scan or photo", "Download the statement again from online banking as PDF, or choose OFX/CSV"], ["Statement does not match its totals", "A row was missed, mis-signed, or the PDF holds several accounts", "Compare with the original; try OFX or CSV; or use Re-read with AI and check again"], ["Subscription missing", "Fewer than 3 charges, irregular dates, price changed over 10%, or yearly", "Add it under recurring items"]], [.32, .34, .34])
 
@@ -385,7 +395,7 @@ st += [P(f"{TESTS} automated tests (Vitest, in-memory SQLite) run with " + c("np
 st += H2("13.2  Known limits (consolidated)")
 st += table([["Area", "Limit"], ["Statements", "Text-layer PDFs only; combined or multi-account PDFs and non-English month names unsupported; tested on synthetic layouts, so verify with the reconciliation line"], ["Normalization", "Substring aliases can collide; “SQ *” style descriptors lose a word"], ["Categorization", "Only ~40 merchants in the dictionary; keyword stage never auto-applies"], ["Subscriptions", "No yearly detection from 12 months of data; ±10% amount stability required"],
              ["Forecast", "Band factor 0.3 is a fixed assumption; one-off future costs invisible"], ["Health score", "Rule-of-thumb targets; short histories mislead"], ["Debt plan", "Fixed APR, no new spending, monthly compounding approximation"],
-             ["Offers", "Static sample catalogue; estimates overlap and ignore approval odds"], ["Offline assistant", "No memory between questions; ordered intents can misroute mixed questions"], ["Llama assistant", "A 1B model misreads roughly one question in ten on unseen phrasing; no multi-step reasoning; 3-6 s per answer on CPU"], ["Claude agent (optional)", "Live API path unverified; off by default"], ["Account Aggregator", "Verified only against the built-in sandbox, not against Anumati, Finvu or OneMoney; needs FIU registration"], ["Credit report", "Sandbox data and a transparent estimate, not a CIBIL score"], ["UPI and goal auto-save", "Ledgerly records; it does not move money or create bank mandates"]], [.22, .78])
+             ["Offers", "Static sample catalogue; estimates overlap and ignore approval odds"], ["Offline assistant", "No memory between questions; ordered intents can misroute mixed questions"], ["Assistant model (optional)", "Accuracy depends on the operator's model and is not measured in this guide; small local models misread unseen phrasing and cannot reason across tools; the rules engine is the fallback"], ["Claude agent (optional)", "Live API path unverified; off by default"], ["Account Aggregator", "Verified only against the built-in sandbox, not against Anumati, Finvu or OneMoney; needs FIU registration"], ["Credit report", "Sandbox data and a transparent estimate, not a CIBIL score"], ["UPI and goal auto-save", "Ledgerly records; it does not move money or create bank mandates"]], [.22, .78])
 st += H2("13.3  Roadmap: where real machine learning could earn its place")
 st += bullets(["<b>Categorization stage 1:</b> a small text classifier (character n-grams plus logistic regression, or embeddings) trained on each user’s corrections, scored against a gold set before auto-applying. Keep the cascade, add it between dictionary and keywords with its own confidence band.",
                "<b>Anomaly detection:</b> replace fixed 3× median rules with per-merchant robust z-scores or seasonal baselines, evaluated for precision on labelled flags.",
@@ -421,6 +431,27 @@ st += table([["Term", "Meaning"], ["Minor units", "Smallest currency unit (cents
              ["Agent", "A language model that can call tools and use their results across several steps."], ["Tool use", "The API feature where the model requests a function call and receives its result."], ["Prompt injection", "Hostile text in data that tries to give the model orders."],
              ["Sample catalogue", "Offers with fictional partners used to demonstrate matching."]], [.22, .78])
 
-doc = Doc(OUT, "Ledgerly Intelligence Guide")
+# ------------------------------------------------------------------ per-algorithm cards (from register.py)
+import re
+from reportlab.platypus import Paragraph as _Para
+def _card(i):
+    r = REGISTER[i]
+    return facts(Card=f"<b>{i}</b> status", Status=f"<b>{r['status']}</b>", Inputs=r["inputs"], Assumptions=r["assumptions"], Limitations=r["limits"])
+_ids = [row[0] for row in inv[1:]]
+assert sorted(_ids) == sorted(REGISTER), f"register.py and the inventory disagree: {set(_ids) ^ set(REGISTER)}"
+_out, _pending, _seen = [], [], []
+def _is_head(f): return isinstance(f, _Para) and f.style.name in ("h1", "h2")
+for _i, _f in enumerate(st):
+    if isinstance(_f, CondPageBreak) and any(_is_head(x) for x in st[_i + 1:_i + 3]) and _pending:
+        for _p in _pending: _out += _card(_p); _seen.append(_p)
+        _pending = []
+    _out.append(_f)
+    if _is_head(_f):
+        for grp in re.findall(r"\(((?:[AB]\d+)(?:,\s*[AB]\d+)*)\)", _f.getPlainText()): _pending += re.findall(r"[AB]\d+", grp)
+for _p in _pending: _out += _card(_p); _seen.append(_p)
+assert sorted(_seen) == sorted(REGISTER), f"cards missing for: {set(REGISTER) - set(_seen)}"
+st = _out
+
+doc = Doc(OUT, "Ledgerly Intelligence Guide", keywords=f"source-sha256:{SRC_HASH} commit:{COMMIT} tests:{TESTS}")
 doc.multiBuild(st)
 print("wrote", os.path.abspath(OUT))

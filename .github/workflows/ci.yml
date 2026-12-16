@@ -32,6 +32,8 @@ jobs:
       - name: Core, shared, aggregator, bureau, assistant and scheduler tests (unit, contract, concurrency/failure, identity matrix)
         run: node scripts/test-all.mjs
         env: { TEST_REPORT_DIR: reports/tests }
+      - name: Guide is not stale (PDF fingerprint matches the code it describes)
+        run: python3 app/docs/build/check_guide.py
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4

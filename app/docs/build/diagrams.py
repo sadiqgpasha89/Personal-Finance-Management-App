@@ -43,13 +43,13 @@ def architecture():
     box(d, 10, 208, 460, 34, "REST dispatcher  /api/[...path]   (auth, origin check, zod validation, rate limits)\nroute table in src/lib/api.ts", fill=colors.HexColor("#f4f5f8"), stroke=LINE)
     arrow(d, 120, 208, 120, 190); arrow(d, 360, 208, 360, 190)
     box(d, 10, 150, 225, 38, "Services (src/lib/service.ts, offers.ts, profile.ts)\nQuery SQLite, assemble inputs, apply results", fill=colors.HexColor("#f4f5f8"), stroke=LINE)
-    box(d, 245, 150, 225, 38, "Assistant (src/lib/chat/)\nrouter · tools · Claude agent · offline engine", fill=SOFT, stroke=BRAND, bold=True)
+    box(d, 245, 150, 225, 38, "Assistant (src/lib/chat/)\nrouter · tools · optional model · rules engine", fill=SOFT, stroke=BRAND, bold=True)
     arrow(d, 120, 150, 120, 132)
     box(d, 10, 70, 225, 60, "Pure algorithms (src/lib/domain/)\ncategorize · csv · analytics · debt\namortization · budget · money · offers\nno I/O, fully unit-tested", fill=SOFT, stroke=BRAND, bold=True)
     arrow(d, 235, 100, 245, 160, color=BRAND)  # services <-> chat uses tools
     arrow(d, 357, 150, 357, 132)
-    box(d, 245, 70, 108, 60, "12 read-only tools\nworkspace-scoped,\nzod-validated,\nformatted output", fill=colors.HexColor("#f4f5f8"), stroke=LINE)
-    box(d, 362, 70, 108, 60, "Claude Haiku 5.5\nexternal API\n(opt-in, key on\nserver only)", fill=WARN, stroke=WARN_L, dash=[3, 2])
+    box(d, 245, 70, 108, 60, "17 read-only tools\nworkspace-scoped,\nzod-validated,\nformatted output", fill=colors.HexColor("#f4f5f8"), stroke=LINE)
+    box(d, 362, 70, 108, 60, "Optional model\nlocal or hosted API\n(external: operator\nswitch + user opt-in)", fill=WARN, stroke=WARN_L, dash=[3, 2])
     arrow(d, 353, 100, 362, 100, color=WARN_L, dash=[3, 2])
     arrow(d, 122, 70, 122, 52)
     box(d, 10, 14, 460, 36, "SQLite (node:sqlite, WAL)   ·   money in integer minor units   ·   civil dates   ·   FX rate frozen at write time", fill=colors.HexColor("#f4f5f8"), stroke=LINE)
@@ -78,12 +78,12 @@ def cascade():
 
 def agent_sequence():
     d = Drawing(480, 400)
-    cols = [("Browser", 40), ("core /api/chat", 140), ("Assistant svc", 250), ("Llama 1B", 350), ("Core tools", 440)]
+    cols = [("Browser", 40), ("core /api/chat", 140), ("Assistant svc", 250), ("Model / rules", 350), ("Core tools", 440)]
     for n, x in cols:
         box(d, x - 36, 372, 72, 20, n, fill=SOFT, stroke=BRAND, size=7, bold=True)
         ln = Line(x, 372, x, 12, strokeColor=LINE, strokeWidth=0.8); ln.strokeDashArray = [2, 3]; d.add(ln)
     msgs = [(0, 1, 348, "1  question + last messages"), (1, 1, 330, "2  auth · rate limit · zod · consent check"), (1, 2, 312, "3  POST /v1/chat (service token)"),
-            (2, 3, 288, "4  intent form (grammar-constrained)"), (3, 2, 264, "5  {intent, category, period…}"), (2, 4, 240, "6  code resolves dates, names; call tool"),
+            (2, 3, 288, "4  intent form (model or rules)"), (3, 2, 264, "5  {intent, category, period…}"), (2, 4, 240, "6  code resolves dates, names; call tool"),
             (4, 2, 216, "7  formatted JSON result"), (2, 3, 192, "8  render answer from facts"), (3, 2, 168, "9  save both turns (SQLite)"),
             (2, 1, 144, "10 reply + tools_used"), (1, 0, 120, "11 render answer")]
     xs = {i: c[1] for i, c in enumerate(cols)}
@@ -92,8 +92,8 @@ def agent_sequence():
             label(d, xs[a] + 4, y + 2, t, 6.3, INK, "start"); d.add(Rect(xs[a] - 3, y - 2, 6, 6, fillColor=BRAND, strokeColor=BRAND)); continue
         arrow(d, xs[a], y, xs[b] + (-3 if b > a else 3), y, color=BRAND if abs(b - a) else MUTE)
         label(d, (xs[a] + xs[b]) / 2, y + 3, t, 6.3, INK)
-    box(d, 20, 52, 440, 44, "The model only fills a small form; dates, categories and merchants are resolved by code.\nIf the service or model is down, core answers with its built-in rules instead.\nNothing is ever written: tools are read-only.", fill=WARN, stroke=WARN_L, size=7)
-    box(d, 20, 14, 440, 28, "Privacy: question, figures and history stay on your server; no outbound calls are made.", fill=colors.white, stroke=LINE, size=7)
+    box(d, 20, 52, 440, 44, "The model (if any) only fills a small form; dates, categories and merchants are resolved by code.\nIf the service or model is down, or consent is missing, core answers with its built-in rules instead.\nNothing is ever written: tools are read-only.", fill=WARN, stroke=WARN_L, size=7)
+    box(d, 20, 14, 440, 28, "Privacy: with rules or a local model nothing leaves your server. A non-local model gets data only with operator switch + user opt-in.", fill=colors.white, stroke=LINE, size=7)
     return d
 
 
@@ -101,12 +101,12 @@ def routing():
     d = Drawing(480, 200)
     label(d, 240, 184, "Which engine answers?", 9, INK, bold=True)
     box(d, 8, 120, 80, 40, "Question\narrives\nin core", fill=BLUE, stroke=BLUE_L)
-    box(d, 112, 120, 140, 40, "Assistant service up\nand model loaded?", fill=colors.white, stroke=LINE)
-    box(d, 300, 120, 172, 40, "Llama 3.2 1B on this server\nplans · tools · saves history", fill=SOFT, stroke=BRAND, bold=True)
+    box(d, 112, 120, 140, 40, "Provider set, model\nreachable, consent ok?", fill=colors.white, stroke=LINE)
+    box(d, 300, 120, 172, 40, "Configured model plans\nthe question; code runs\ntools · saves history", fill=SOFT, stroke=BRAND, bold=True)
     arrow(d, 88, 140, 112, 140); arrow(d, 252, 140, 300, 140); label(d, 276, 145, "yes", 6.5)
-    box(d, 112, 44, 140, 40, "Built-in rules engine\n(no chat history)", fill=SOFT, stroke=BRAND, bold=True)
+    box(d, 112, 44, 140, 40, "Built-in rules engine\n(default and fallback)", fill=SOFT, stroke=BRAND, bold=True)
     arrow(d, 182, 120, 182, 84); label(d, 168, 102, "no", 6.5)
-    box(d, 300, 44, 172, 40, "Claude Haiku (external)\nonly if operator enables it\nAND you opt in", fill=WARN, stroke=WARN_L, dash=[3, 2], size=7)
+    box(d, 300, 44, 172, 40, "External model (hosted API,\nClaude): operator switch\nAND your opt-in", fill=WARN, stroke=WARN_L, dash=[3, 2], size=7)
     label(d, 386, 100, "never by default", 6.5, WARN_L)
     arrow(d, 386, 120, 386, 84, color=WARN_L, dash=[3, 2])
     return d
