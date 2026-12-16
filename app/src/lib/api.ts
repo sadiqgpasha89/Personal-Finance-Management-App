@@ -346,7 +346,7 @@ route('GET', '/connections/providers', 'read', (c) => providers(c));
 route('GET', '/connections', 'read', async (c) => ({ items: await listLinks(c) }));
 route('POST', '/connections', 'write', async (c, { body }) => { rateLimit('link:' + c.userId, 10, 3600e3); return startLink(c, parse(z.object({ mobile: z.string().regex(/^[6-9]\d{9}$/, 'Enter a 10-digit Indian mobile number'), aa_handle: z.string().max(30), months: z.number().int().min(1).max(24).optional() }), body)); });
 route('POST', '/connections/:id/sync', 'write', async (c, { params }) => { rateLimit('sync:' + c.userId, 20, 3600e3); return syncLink(c, id(params[0])); });
-route('DELETE', '/connections/:id', 'write', async (c, { params }) => { await unlink(c, id(params[0])); return { ok: true }; });
+route('DELETE', '/connections/:id', 'write', async (c, { params }) => { const l = await unlink(c, id(params[0])); return { ok: l.status === 'REVOKED_REMOTE', status: l.status, remote_revoked: l.status === 'REVOKED_REMOTE', action_required: l.action_required, error: l.revocation_error ?? null }; });
 
 // ---------------- credit report (bureau) ----------------
 route('GET', '/credit', 'read', async (c) => ({ ...creditOverview(c), provider: await providerInfo(c) }));

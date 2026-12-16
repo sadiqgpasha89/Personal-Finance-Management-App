@@ -24,6 +24,8 @@ export class Fiu {
     const j = await this.call('/Consent', { ver: '2.0.0', timestamp: now.toISOString(), txnid: randomUUID(), ConsentDetail: detail }); return { handle: j.ConsentHandle as string, expires_at: detail.consentExpiry, range_from: detail.FIDataRange.from as string };
   }
   async handleStatus(handle: string) { const j = await this.call(`/Consent/handle/${handle}`); return { status: j.ConsentStatus.status as string, consentId: (j.ConsentStatus.id ?? null) as string | null }; }
+  /** The AA's own record of the consent (ACTIVE, REVOKED, EXPIRED, PAUSED, ...). This is the only evidence we accept that a consent is really revoked. */
+  async consentStatus(consentId: string): Promise<string> { const j = await this.call(`/Consent/${consentId}`); return String(j?.status ?? 'UNKNOWN'); }
   async revoke(consentId: string) { await this.call('/Consent/revoke', { consentId }); }
   async fetchAccounts(consentId: string, range: { from: string; to: string }): Promise<NormAccount[]> {
     const consent = await this.call(`/Consent/${consentId}`); if (consent.status !== 'ACTIVE') throw Object.assign(new Error(`Consent is ${consent.status}`), { status: 403, code: 'consent_not_active' });

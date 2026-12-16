@@ -17,9 +17,9 @@ export async function startLink(c: Ctx, b: { mobile: string; aa_handle: string; 
 }
 export async function listLinks(c: Ctx) {
   const links = all('SELECT * FROM bank_links WHERE workspace_id=? ORDER BY id DESC', c.wid);
-  for (const l of links.filter((x) => x.status === 'PENDING')) { try { const s = await call<{ status: string; expires_at: string }>('aggregator', `/v1/consents/${l.consent_id}`, { user: user(c) }); if (s.status !== l.status) { run('UPDATE bank_links SET status=?, expires_at=? WHERE id=?', s.status, s.expires_at, l.id); l.status = s.status; } } catch { /* the page still renders; status refreshes next time */ } }
+  for (const l of links.filter((x) => RECONCILE_ON_VIEW.includes(x.status))) { await reconcile(c, l.id).catch(() => {}); Object.assign(l, get('SELECT * FROM bank_links WHERE id=?', l.id)); }   // the page still renders if the aggregator is down
   const accts = new Map(S.accountsWithBalance(c).map((a) => [a.id, a]));
-  return links.map((l) => ({ ...l, accounts: all('SELECT * FROM linked_accounts WHERE link_id=?', l.id).map((a) => ({ ...a, local_balance: accts.get(a.account_id)?.balance ?? null, drift: a.reported_balance != null && accts.get(a.account_id) ? accts.get(a.account_id)!.balance - a.reported_balance : null })) }));
+  return links.map((l) => ({ ...publicLink(l), accounts: all('SELECT * FROM linked_accounts WHERE link_id=?', l.id).map((a) => ({ ...a, local_balance: accts.get(a.account_id)?.balance ?? null, drift: a.reported_balance != null && accts.get(a.account_id) ? accts.get(a.account_id)!.balance - a.reported_balance : null })) }));
 }
 export const LEASE_MS = 3 * 60_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -38,7 +38,9 @@ function claim(linkId: number, token: string, now = Date.now()) { return run('UP
 const release = (linkId: number, token: string) => run('UPDATE bank_links SET lease_token=NULL, lease_until=NULL WHERE id=? AND lease_token=?', linkId, token);
 
 export async function syncLink(c: Ctx, id: number, trigger: 'user' | 'scheduler' = 'user') {
-  const l = get('SELECT * FROM bank_links WHERE id=? AND workspace_id=?', id, c.wid); if (!l) throw new ApiError(404, 'Link not found');
+  let l = get('SELECT * FROM bank_links WHERE id=? AND workspace_id=?', id, c.wid); if (!l) throw new ApiError(404, 'Link not found');
+  if (l.status === 'PENDING') l = (await reconcile(c, id).catch(() => l))!;   // the user may have approved at the AA since we last looked
+  if (l.status !== 'ACTIVE') throw new ApiError(409, REVOKING.includes(l.status) ? 'This link is being withdrawn, so Ledgerly will not fetch any more data from it.' : `This link is ${l.status.toLowerCase().replace(/_/g, ' ')}, not active.`, 'link_not_active');
   const token = randomUUID();
   if (!claim(id, token)) throw new ApiError(409, 'A sync of this link is already running. Try again in a minute.', 'sync_in_progress');
   // Overlap the window by 3 days so a transaction that appeared late at the bank is still seen; the import ledger drops the repeats.
@@ -86,9 +88,63 @@ export async function syncLink(c: Ctx, id: number, trigger: 'user' | 'scheduler'
     throw e;   // nothing was committed for this run, so a retry starts clean
   } finally { release(id, token); }
 }
-export async function unlink(c: Ctx, id: number) {
+// ---------- consent lifecycle ----------
+// ACTIVE -> REVOKE_PENDING -> REVOKED_REMOTE            the AA itself reports the consent revoked (the only success)
+//                          -> REVOCATION_FAILED         the revoke call failed; retry, or revoke in the AA app
+// LOCAL_UNLINKED: older links that were hidden locally without ever hearing from the AA; reconciliation settles them.
+// Leaving ACTIVE blocks every sync at once. Nothing here reports a consent as revoked on our own say-so.
+export const REVOKING = ['REVOKE_PENDING', 'REVOCATION_FAILED', 'LOCAL_UNLINKED'];
+const RECONCILE_ON_VIEW = ['PENDING', ...REVOKING];
+const FROM_AA: Record<string, string> = { REVOKED: 'REVOKED_REMOTE', REVOKE_PENDING: 'REVOKE_PENDING', REVOCATION_FAILED: 'REVOCATION_FAILED', ACTIVE: 'ACTIVE', PENDING: 'PENDING', REJECTED: 'REJECTED', EXPIRED: 'EXPIRED' };
+const safeError = (e: unknown) => String((e as Error)?.message ?? e).replace(/[\r\n]+/g, ' ').replace(/(bearer|token|key)\s*[:=]?\s*\S+/gi, '$1 [redacted]').slice(0, 200);
+
+interface AaConsent { status: string; remote_status?: string | null; last_error?: string | null; revoke_attempts?: number; expires_at?: string | null; action_required?: string | null }
+function setLinkState(c: Ctx, l: Row, to: string, aa: AaConsent | null, why: string, error?: string | null) {
+  const from = l.status;
+  run('UPDATE bank_links SET status=?, remote_status=COALESCE(?,remote_status), remote_checked_at=?, revocation_error=?, revoke_attempts=COALESCE(?,revoke_attempts), expires_at=COALESCE(?,expires_at) WHERE id=?', to, aa?.remote_status ?? null, new Date().toISOString(), to === 'REVOKED_REMOTE' ? null : (error ?? aa?.last_error ?? null), aa?.revoke_attempts ?? null, aa?.expires_at ?? null, l.id);
+  if (from !== to || error) audit(c, 'bank_link', l.id, 'consent_state', { from, to, why, aa_status: aa?.remote_status ?? aa?.status ?? null, error: error ?? aa?.last_error ?? null });
+  if (['REVOKE_PENDING', 'REVOCATION_FAILED'].includes(to) && !get('SELECT 1 x FROM notifications WHERE workspace_id=? AND dedupe_key=?', c.wid, `revoke:${l.id}:${to}`))
+    run('INSERT INTO notifications(workspace_id,type,title,body,dedupe_key) VALUES(?,?,?,?,?)', c.wid, 'consent', 'Action needed: finish withdrawing your bank consent', `Ledgerly has stopped using ${l.aa_handle} link ${l.mobile_masked ?? ''}, but the Account Aggregator has not confirmed the consent is withdrawn. Open the AA app and revoke it, or retry from Bank links.`, `revoke:${l.id}:${to}`);
+  return get('SELECT * FROM bank_links WHERE id=?', l.id)!;
+}
+const publicLink = (l: Row): Row => ({ ...l, action_required: REVOKING.includes(l.status) ? 'The Account Aggregator has not confirmed that this consent is withdrawn. Ledgerly will not fetch more data, but your bank permission stays active until the AA confirms. Retry, or revoke it in your AA app.' : null });
+
+/** Asks the Account Aggregator what it holds for this link and updates our record to match. Never moves a withdrawing link back to ACTIVE. */
+export async function reconcile(c: Ctx, id: number) {
   const l = get('SELECT * FROM bank_links WHERE id=? AND workspace_id=?', id, c.wid); if (!l) throw new ApiError(404, 'Link not found');
-  await wrap(() => call('aggregator', `/v1/consents/${l.consent_id}`, { user: user(c), method: 'DELETE' })).catch(() => {}); run("UPDATE bank_links SET status='REVOKED' WHERE id=?", id); audit(c, 'bank_link', id, 'revoke');
+  if (['REVOKED_REMOTE', 'REJECTED', 'EXPIRED'].includes(l.status)) return l;
+  const aa = await wrap(() => call<AaConsent>('aggregator', `/v1/consents/${l.consent_id}`, { user: user(c) }));
+  let to = FROM_AA[aa.status] ?? l.status;
+  if (REVOKING.includes(l.status) && !['REVOKED_REMOTE', 'EXPIRED', 'REJECTED'].includes(to)) to = l.status === 'LOCAL_UNLINKED' ? 'LOCAL_UNLINKED' : l.status;   // withdrawing stays withdrawing until the AA says REVOKED
+  return setLinkState(c, l, to, aa, 'reconcile');
+}
+
+/** Withdraws the consent. Idempotent and safe to repeat: it is also the retry. Returns the honest state, which is not always "revoked". */
+export async function unlink(c: Ctx, id: number) {
+  let l = get('SELECT * FROM bank_links WHERE id=? AND workspace_id=?', id, c.wid); if (!l) throw new ApiError(404, 'Link not found');
+  if (['REVOKED_REMOTE', 'REJECTED', 'EXPIRED'].includes(l.status)) return publicLink(l);
+  // First: stop using it. From this point syncLink refuses the link, whatever happens next.
+  if (l.status === 'ACTIVE' || l.status === 'PENDING') { run("UPDATE bank_links SET status='REVOKE_PENDING', revoke_requested_at=COALESCE(revoke_requested_at,?) WHERE id=?", new Date().toISOString(), id); audit(c, 'bank_link', id, 'revoke_requested', { from: l.status }); l = get('SELECT * FROM bank_links WHERE id=?', id)!; }
+  try {
+    const aa = await wrap(() => call<AaConsent & { remote_revoked?: boolean }>('aggregator', `/v1/consents/${l!.consent_id}`, { user: user(c), method: 'DELETE' }));
+    return publicLink(setLinkState(c, l, aa.remote_revoked && aa.status === 'REVOKED' ? 'REVOKED_REMOTE' : aa.status === 'REVOCATION_FAILED' ? 'REVOCATION_FAILED' : 'REVOKE_PENDING', aa, 'unlink'));
+  } catch (e) {
+    // The aggregator did not answer or refused: say so. The link stays blocked and the user is told what to do.
+    return publicLink(setLinkState(c, l, 'REVOCATION_FAILED', null, 'unlink_failed', safeError(e)));
+  }
+}
+/** Scheduler hook: re-checks every link that is not settled with the AA, and retries withdrawals that did not complete (up to 6 tries). */
+export async function reconcileAll(maxRetries = 6) {
+  let checked = 0, retried = 0, settled = 0;
+  for (const l of all(`SELECT l.*, w.owner_id FROM bank_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.status IN ('ACTIVE','PENDING','REVOKE_PENDING','REVOCATION_FAILED','LOCAL_UNLINKED')`) as Row[]) {
+    const c = ctxForUser(l.owner_id, l.workspace_id); if (!c) continue;
+    try {
+      let cur: Row = await reconcile(c, l.id); checked++;
+      if (REVOKING.includes(cur.status) && (cur.revoke_attempts ?? 0) < maxRetries) { await unlink(c, l.id); retried++; cur = get('SELECT * FROM bank_links WHERE id=?', l.id)!; }
+      if (l.status !== cur.status && cur.status === 'REVOKED_REMOTE') settled++;
+    } catch { /* the aggregator is unreachable: the stored state stands and is checked again next run */ }
+  }
+  return { checked, retried, settled };
 }
 /** Scheduler hook: refreshes every active link that has not synced in 24 hours. Imported data stays; only new transactions are added. */
 export async function syncStaleLinks(maxAgeHours = 24) {
