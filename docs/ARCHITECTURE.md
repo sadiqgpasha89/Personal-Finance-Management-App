@@ -60,6 +60,12 @@ Roles decide *what kind* of action is allowed; ownership decides *whose data*. E
 
 Known limits: `GET /goals`, `/dashboard` and `/notifications` run idempotent system maintenance (due goal schedules, notification generation, net-worth snapshots) whatever the caller's role; they take no caller input. Exchange rates are still one global table shared by all workspaces (editors can write it today); governance and per-workspace scoping are tracked in issue #6. There is no member-invite route yet, so editors and viewers are created by an operator; the matrix applies as soon as they exist.
 
+### Bank-link sync (Account Aggregator)
+
+A sync is safe to repeat, overlap and retry. Imports go through a ledger table, `aa_imports`, whose primary key is `(account_id, external_id)` with a 1-128 character check; a source transaction is accepted by `INSERT OR IGNORE` into that ledger and the new transaction is written in the same savepoint, so the two are accepted together or not at all (a repeated id inside one response, a second sync, a replay after a restart, or a second process all hit the same key). Ledger rows are kept when a user deletes the transaction, so a deleted entry does not come back. Each link has a lease (`lease_token`, `lease_until`, 3 minutes) claimed with one conditional `UPDATE`; a second sync of the same link gets `409 sync_in_progress` (the scheduler counts it as skipped) and a crashed run's lease simply expires. Entries are validated first (id, date, integer amount, bounded narration); malformed ones are counted, and one the ledger cannot accept is counted as rejected without affecting the rest. Every attempt is a `sync_runs` row with status (`OK`, `PARTIAL`, `FAILED`), trigger and counts for inserted, duplicate, malformed and rejected. `bank_links.sync_cursor` is the newest transaction date accepted; it only advances when nothing was rejected, and the next fetch starts 3 days before it, the overlap being absorbed by the ledger.
+
+Limits: the lease and ledger are tested in one process with interleaved requests and a simulated expired lease, not with two real processes on one database file. Duplicates that already existed before the ledger are left in place (the backfill keeps the oldest row in the ledger and deletes nothing).
+
 ### Exchange rates
 
 Rates are **units of currency per 1 USD** (USD = 1); `rate(from, to)` is the multiplier from `from` to `to`, and amounts are converted in minor units (JPY has none, INR has paise). There are two layers, implemented in `app/src/lib/fx.ts`:

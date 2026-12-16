@@ -18,6 +18,9 @@ function migrate(d: DatabaseSync) {
   const addCol = (table: string, col: string, ddl: string) => { if (!(d.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`); };
   addCol('fx_rates', 'source', 'TEXT'); addCol('fx_rates', 'effective_at', 'TEXT'); addCol('fx_rates', 'fetched_at', 'TEXT'); addCol('fx_rates', 'version', 'INTEGER NOT NULL DEFAULT 0');
   d.exec("UPDATE fx_rates SET source='demo-seed' WHERE source IS NULL");
+  addCol('bank_links', 'lease_token', 'TEXT'); addCol('bank_links', 'lease_until', 'INTEGER'); addCol('bank_links', 'sync_cursor', 'TEXT');
+  // Bring databases created before the import ledger existed up to date. OR IGNORE keeps the oldest transaction of any pre-existing duplicate group; nothing is deleted.
+  d.exec('INSERT OR IGNORE INTO aa_imports(account_id,external_id,link_id,txn_id) SELECT t.account_id, t.external_id, la.link_id, MIN(t.id) FROM transactions t JOIN linked_accounts la ON la.account_id=t.account_id WHERE t.external_id IS NOT NULL AND length(t.external_id) BETWEEN 1 AND 128 GROUP BY t.account_id, t.external_id');
   addCol('transactions', 'card_id', 'INTEGER REFERENCES cards(id) ON DELETE SET NULL');
   addCol('transactions', 'payment_method', 'TEXT');
   addCol('transactions', 'upi_vpa', 'TEXT');
@@ -105,6 +108,11 @@ CREATE TABLE IF NOT EXISTS bank_links(id INTEGER PRIMARY KEY, workspace_id INTEG
   status TEXT NOT NULL DEFAULT 'PENDING', created_at TEXT DEFAULT CURRENT_TIMESTAMP, last_sync_at TEXT, last_sync_note TEXT, expires_at TEXT, UNIQUE(consent_id));
 CREATE TABLE IF NOT EXISTS linked_accounts(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, link_id INTEGER NOT NULL REFERENCES bank_links(id) ON DELETE CASCADE,
   fip_id TEXT NOT NULL, fip_name TEXT, link_ref TEXT NOT NULL, masked_acc TEXT, account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL, reported_balance INTEGER, UNIQUE(link_id, link_ref));
+-- The import ledger: one row per source transaction ever accepted for an account. The UNIQUE key is what makes imports idempotent
+-- even when two processes sync the same link at once; rows are kept after the ledger entry is deleted so it is not re-imported.
+CREATE TABLE IF NOT EXISTS aa_imports(account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, external_id TEXT NOT NULL CHECK(length(external_id) BETWEEN 1 AND 128), link_id INTEGER, txn_id INTEGER, imported_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(account_id, external_id));
+-- One row per sync attempt, so a failed run is visible and retryable and its counts are reported.
+CREATE TABLE IF NOT EXISTS sync_runs(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL, link_id INTEGER NOT NULL REFERENCES bank_links(id) ON DELETE CASCADE, trigger TEXT, started_at TEXT NOT NULL, finished_at TEXT, status TEXT NOT NULL DEFAULT 'RUNNING', window_from TEXT, inserted INTEGER DEFAULT 0, duplicates INTEGER DEFAULT 0, malformed INTEGER DEFAULT 0, rejected INTEGER DEFAULT 0, error TEXT, cursor_after TEXT);
 CREATE TABLE IF NOT EXISTS credit_consents(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL, user_id INTEGER NOT NULL, purpose TEXT NOT NULL, text_version TEXT NOT NULL, given_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS credit_reports(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, provider TEXT NOT NULL, sample INTEGER NOT NULL DEFAULT 1,
   pan_last4 TEXT, score INTEGER, fetched_at TEXT DEFAULT CURRENT_TIMESTAMP, payload_json TEXT NOT NULL);
