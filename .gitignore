@@ -9,3 +9,5 @@ data/
 deploy/.env
 deploy/keys/
 *.key
+reports/
+stack.pid

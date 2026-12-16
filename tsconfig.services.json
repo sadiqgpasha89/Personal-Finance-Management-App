@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "noEmit": true, "skipLibCheck": true,
+    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": false, "types": ["node"], "typeRoots": ["./app/node_modules/@types"]
+  },
+  "include": ["packages/shared/src/**/*.ts", "services/*/src/**/*.ts"]
+}

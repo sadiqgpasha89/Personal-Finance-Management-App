@@ -1,0 +1,146 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+# Least privilege: jobs only read the repository. No job has a secret, and no live partner credential is ever used (see docs/CI.md).
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  NODE_VERSION: "22"
+jobs:
+  verify:
+    name: Typecheck and all test suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: Clean install (core)
+        run: npm ci
+        working-directory: app
+      - name: Typecheck core
+        run: npm run typecheck
+        working-directory: app
+      - name: Typecheck shared package and services
+        run: app/node_modules/.bin/tsc -p tsconfig.services.json
+      - name: Core, shared, aggregator, bureau, assistant and scheduler tests (unit, contract, concurrency/failure, identity matrix)
+        run: node scripts/test-all.mjs
+        env: { TEST_REPORT_DIR: reports/tests }
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: test-reports, path: reports/tests, if-no-files-found: warn }
+
+  build:
+    name: Production build of the core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+
+  e2e:
+    name: End-to-end smoke (all services, production build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+      - name: Start core and the four services
+        run: |
+          mkdir -p reports/e2e
+          nohup node scripts/dev-all.mjs --prod > reports/e2e/stack.log 2>&1 &
+          echo $! > stack.pid
+          for i in $(seq 1 90); do curl -fsS -o /dev/null http://localhost:3100/login && break; sleep 2; done
+          curl -fsS -o /dev/null http://localhost:3100/login
+          sleep 3
+      - name: Smoke test (register, ledger, bank consent and import, sample credit report, assistant, goal schedule, deletion)
+        shell: bash   # bash with pipefail, so a failing smoke test fails the step even though its output goes through tee
+        run: python3 scripts/e2e-smoke.py 2>&1 | tee reports/e2e/smoke.log
+      - name: Stop the stack
+        if: always()
+        run: kill "$(cat stack.pid)" 2>/dev/null || true
+      - name: Upload e2e logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-reports, path: reports/e2e, if-no-files-found: warn }
+
+  compose:
+    name: Docker images, Compose topology and deployed smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: Prepare throw-away keys and environment
+        run: |
+          mkdir -p reports/compose
+          node scripts/gen-service-keys.mjs deploy/keys
+          cp deploy/.env.example deploy/.env
+      - name: Validate Compose and check the topology rules
+        run: |
+          docker compose -f deploy/docker-compose.yml --env-file deploy/.env config --format json > reports/compose/resolved.json
+          node scripts/check-compose.mjs reports/compose/resolved.json | tee reports/compose/policy.txt
+      - name: Build every image
+        run: docker compose -f deploy/docker-compose.yml --env-file deploy/.env build
+      - name: Start the stack and wait for every health check
+        run: docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --wait --wait-timeout 240
+      - name: Smoke test against the deployed stack
+        shell: bash   # bash with pipefail, so a failing smoke test fails the step even though its output goes through tee
+        run: python3 scripts/e2e-smoke.py 2>&1 | tee reports/compose/smoke.log
+      - name: Container state and logs
+        if: always()
+        run: |
+          docker compose -f deploy/docker-compose.yml --env-file deploy/.env ps -a > reports/compose/ps.txt || true
+          docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs --no-color > reports/compose/logs.txt || true
+          if [ "${{ job.status }}" != "success" ]; then echo "::group::container state"; cat reports/compose/ps.txt; echo "::endgroup::"; echo "::group::container logs (last 80 lines each)"; docker compose -f deploy/docker-compose.yml --env-file deploy/.env logs --no-color --tail 80 || true; echo "::endgroup::"; fi
+      - name: Tear down
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml --env-file deploy/.env down -v
+      - name: Upload compose reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: compose-reports, path: reports/compose, if-no-files-found: warn }
+
+  security:
+    name: Dependency and secret scanning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: Dependency audit (fails on high or critical)
+        run: |
+          mkdir -p reports/security
+          cd app
+          npm audit --json > ../reports/security/npm-audit.json || true
+          npm audit --audit-level=high
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: Upload security reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: security-reports, path: reports/security, if-no-files-found: warn }

@@ -156,10 +156,16 @@ export function buildAggregator(o: { port: number; trust: Trust; dataDir: string
 import { createRequire } from 'node:module';
 function require_crypto() { return createRequire(import.meta.url)('node:crypto') as typeof import('node:crypto'); }
 
+/** Optional AA settings from the environment. Compose passes unset variables as empty strings, which must count as "not set" (an empty AA_BASE_URL once made every sandbox consent request fail). */
+export function aaOptionsFromEnv(e: Record<string, string | undefined>) {
+  const v = (k: string) => (e[k] === undefined || e[k]!.trim() === '' ? undefined : e[k]!); const pem = (k: string) => v(k)?.replace(/\\n/g, '\n');
+  return { aaBaseUrl: v('AA_BASE_URL'), fiuId: v('FIU_ID'), apiKey: v('FIU_API_KEY'), privatePem: pem('FIU_PRIVATE_KEY_PEM'), aaPublicPem: pem('AA_PUBLIC_KEY_PEM'), redirectTemplate: v('AA_REDIRECT_TEMPLATE'), kid: v('FIU_KEY_ID') };
+}
+
 if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
   const port = Number(env('PORT', '3201')); const mode = env('AA_MODE', 'sandbox') as 'sandbox' | 'live';
   const trust = trustFromEnv(); assertIdentityTrusted(identityFromEnv('aggregator'), trust);
   const svc = buildAggregator({ port, trust, dataDir: env('DATA_DIR', './data'), mode, publicUrl: env('PUBLIC_URL', `http://localhost:${port}`), allowedRedirectOrigins: env('ALLOWED_REDIRECT_ORIGINS', 'http://localhost:3100').split(','),
-    aaBaseUrl: process.env.AA_BASE_URL, fiuId: process.env.FIU_ID, apiKey: process.env.FIU_API_KEY, privatePem: process.env.FIU_PRIVATE_KEY_PEM?.replace(/\\n/g, '\n'), aaPublicPem: process.env.AA_PUBLIC_KEY_PEM?.replace(/\\n/g, '\n'), redirectTemplate: process.env.AA_REDIRECT_TEMPLATE, kid: process.env.FIU_KEY_ID });
+    ...aaOptionsFromEnv(process.env) });
   svc.installSignals(); svc.listen();
 }

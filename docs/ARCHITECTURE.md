@@ -137,3 +137,8 @@ Every bureau enquiry goes through a durable ledger in the bureau service (`BUREA
 ## Account deletion and retention
 
 `POST /me/delete` runs a tracked workflow (erase, anonymise, retain, withdraw bank consents, retry unfinished work) and returns a per-store report. See [DATA-RETENTION.md](DATA-RETENTION.md) for the matrix, periods and limits.
+
+
+### Key file permissions
+
+Containers run as the unprivileged `node` user (uid 1000). `gen-service-keys.mjs` therefore writes the key files mode `0644` inside a `0700` directory: other host users cannot reach them, and each container sees only its own key. Mode `0600/0640` made the key unreadable in the container (`EACCES`) unless the host user happened to be uid 1000; CI caught this on a runner with another uid.

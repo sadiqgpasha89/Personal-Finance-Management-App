@@ -1,0 +1,28 @@
+{
+  "score": 701,
+  "reportRef": "R-123",
+  "tradelines": [
+    {
+      "type": "credit_card",
+      "lender": "Example Bank",
+      "opened": "2021-03-01",
+      "limit_or_amount": 20000000,
+      "balance": 4000000,
+      "overdue": 0,
+      "status": "active",
+      "dpd_history": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "vendorField": "x"
+    }
+  ],
+  "enquiries": [],
+  "meta": {
+    "v": 2
+  }
+}
