@@ -7,15 +7,13 @@ import { parseUpiNarration } from './domain/upi';
 import { available, Rollover, monthlyRequired } from './domain/budget';
 import { Txn, detectSubscriptions, forecast, safeToSpend, insights, healthScore, statementCycle } from './domain/analytics';
 import { occurrences, nextOccurrence, Cadence, monthlyEquivalent } from './domain/recurrence';
+import { rate as fxRate, snapshot as fxSnapshot, workspaceCurrencies } from './fx';
 import { schedule, monthlyPayment } from './domain/amortization';
 
 // ---------- FX ----------
-export function rate(from: string, to: string): number {
-  if (from === to) return 1;
-  const r = (q: string) => (get('SELECT rate FROM fx_rates WHERE quote=?', q)?.rate as number | undefined) ?? 1;
-  return r(to) / r(from);
-}
-export const toBase = (c: Ctx, amount: number, cur: string, rt?: number) => convert(amount, rt ?? rate(cur, c.base), cur, c.base);
+/** Multiplier from one currency to another using the workspace's rates (see fx.ts). Throws when a rate is missing; never assumes parity. */
+export const rate = (from: string, to: string, wid?: number): number => fxRate(from, to, wid);
+export const toBase = (c: Ctx, amount: number, cur: string, rt?: number) => convert(amount, rt ?? rate(cur, c.base, c.wid), cur, c.base);
 
 // ---------- Lookups ----------
 export const catByName = (wid: number, name: string) => get('SELECT * FROM categories WHERE workspace_id=? AND name=? COLLATE NOCASE', wid, name) as Row | undefined;
@@ -83,7 +81,7 @@ export function insertTransfer(c: Ctx, from: number, to: number, amount: number,
   if (amount <= 0) throw new ApiError(400, 'Amount must be positive', 'validation', { amount: 'Must be positive' });
   return tx(() => {
     const out = insertTxn(c, { account_id: from, posted_date: date, amount: -amount, kind: 'transfer' as any, description: `Transfer to ${b.name}`, notes, skipAuto: true });
-    const inAmt = a.currency === b.currency ? amount : convert(amount, rate(a.currency, b.currency), a.currency, b.currency);
+    const inAmt = a.currency === b.currency ? amount : convert(amount, rate(a.currency, b.currency, c.wid), a.currency, b.currency);
     const inn = insertTxn(c, { account_id: to, posted_date: date, amount: inAmt, kind: 'transfer' as any, description: `Transfer from ${a.name}`, notes, skipAuto: true });
     run('UPDATE transactions SET transfer_pair_id=? WHERE id=?', inn, out); run('UPDATE transactions SET transfer_pair_id=? WHERE id=?', out, inn);
     audit(c, 'transfer', out, 'create', { from, to, amount });
@@ -239,7 +237,7 @@ export function netWorth(c: Ctx) {
   for (const a of accts) { const v = a.balance_base; if (isLiability(a.type)) { const l = Math.min(0, v); liabilities += -l; assets += Math.max(0, v); lines.push({ name: a.name, kind: a.type, value: v, liability: true }); } else { if (v >= 0) assets += v; else liabilities += -v; lines.push({ name: a.name, kind: a.type, value: v, liability: false }); } }
   for (const m of all('SELECT * FROM manual_assets WHERE workspace_id=?', c.wid)) { const v = toBase(c, m.value, m.currency); if (m.is_liability) { liabilities += v; lines.push({ name: m.name, kind: m.kind, value: -v, liability: true }); } else { assets += v; lines.push({ name: m.name, kind: m.kind, value: v, liability: false }); } }
   for (const h of all('SELECT * FROM holdings WHERE workspace_id=?', c.wid)) { const v = Math.round(h.quantity * h.price); assets += v; lines.push({ name: h.symbol, kind: h.asset_class, value: v, liability: false }); }
-  return { assets, liabilities, net_worth: assets - liabilities, lines };
+  return { assets, liabilities, net_worth: assets - liabilities, lines, fx: fxSnapshot(c.wid, c.base, workspaceCurrencies(c.wid)) };
 }
 export function snapshotNetWorth(c: Ctx) {
   const n = netWorth(c); run('INSERT INTO net_worth_snapshots(workspace_id,date,assets,liabilities,net_worth) VALUES(?,?,?,?,?) ON CONFLICT(workspace_id,date) DO UPDATE SET assets=excluded.assets,liabilities=excluded.liabilities,net_worth=excluded.net_worth', c.wid, today(), n.assets, n.liabilities, n.net_worth); return n;
@@ -355,7 +353,7 @@ export function dashboard(c: Ctx) {
   const nw = netWorth(c);
   const hist = all('SELECT date,net_worth FROM net_worth_snapshots WHERE workspace_id=? ORDER BY date DESC LIMIT 90', c.wid).reverse();
   return {
-    base: c.base, period: per, income, spent, net: income - spent, net_worth: nw, nw_history: hist,
+    base: c.base, fx: nw.fx, period: per, income, spent, net: income - spent, net_worth: nw, nw_history: hist,
     categories: categoryReport(c, per.start, per.end), months: monthlySeries(c, 6), upcoming: upcomingBills(c, today(), addDays(today(), 14)).filter((b) => !b.paid).slice(0, 8),
     safe: safeToSpendNow(c), insights: currentInsights(c).slice(0, 5), health: health(c),
     uncategorized: (get(`SELECT COUNT(*) n FROM transactions WHERE workspace_id=? AND deleted_at IS NULL AND category_id IS NULL AND kind!='transfer'`, c.wid) as Row).n,

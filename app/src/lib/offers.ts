@@ -39,7 +39,7 @@ const ageOf = (dob?: string | null) => (dob ? Math.floor(diffDays(today(), dob) 
 export function offersFor(c: Ctx) {
   const prof = getProfile(c.userId);
   const p: OfferProfile = prof.personalize_offers ? { employment_type: prof.employment_type, goals: prof.goals, age: ageOf(prof.date_of_birth), household_size: prof.household_size, risk_tolerance: prof.risk_tolerance } : {};
-  const r = S.rate('USD', c.base);
+  const r = S.rate('USD', c.base, c.wid);
   const usd = (d: number) => convert(Math.round(d * 100), r, 'USD', c.base);
   const metrics = offerMetrics(c);
   const status = new Map(all('SELECT offer_id,status FROM offer_actions WHERE workspace_id=?', c.wid).map((x) => [x.offer_id as string, x.status as string]));

@@ -69,7 +69,7 @@ describe('every mutating route, as a viewer', () => {
   });
   it('names the specific routes the issues called out', async () => {
     await signInAs(viewer);
-    const must: [string, string][] = [['POST', '/categories'], ['PATCH', '/categories/1'], ['DELETE', '/categories/1'], ['PUT', '/profile'], ['PATCH', '/settings'], ['PUT', '/budgets'], ['DELETE', '/budgets/1'], ['POST', '/rules'], ['DELETE', '/rules/1'], ['POST', '/goals'], ['PATCH', '/goals/1'], ['DELETE', '/goals/1'], ['POST', '/goals/1/contribute'], ['POST', '/bills/pay'], ['POST', '/bills/unpay'], ['POST', '/notifications/read'], ['PUT', '/fx'], ['PUT', '/offers/x/status'], ['POST', '/transactions/1/restore'], ['PUT', '/transactions/1/splits'], ['POST', '/import/commit'], ['POST', '/import/1/undo']];
+    const must: [string, string][] = [['POST', '/categories'], ['PATCH', '/categories/1'], ['DELETE', '/categories/1'], ['PUT', '/profile'], ['PATCH', '/settings'], ['PUT', '/budgets'], ['DELETE', '/budgets/1'], ['POST', '/rules'], ['DELETE', '/rules/1'], ['POST', '/goals'], ['PATCH', '/goals/1'], ['DELETE', '/goals/1'], ['POST', '/goals/1/contribute'], ['POST', '/bills/pay'], ['POST', '/bills/unpay'], ['POST', '/notifications/read'], ['PUT', '/fx'], ['DELETE', '/fx/EUR'], ['PUT', '/offers/x/status'], ['POST', '/transactions/1/restore'], ['PUT', '/transactions/1/splits'], ['POST', '/import/commit'], ['POST', '/import/1/undo']];
     for (const [m, p] of must) expect((await send(m, p, {})).status, `${m} ${p}`).toBe(403);
   });
   it('the classes that viewers may use for POST/PUT/PATCH/DELETE are an explicit allow-list, so a write cannot be mislabelled as compute or self by accident', () => {
@@ -90,8 +90,12 @@ describe('the other roles', () => {
   it('an owner and an editor are not refused by the matrix on write routes (they get validation or not-found errors instead)', async () => {
     for (const uid of [owner, editor]) {
       await signInAs(uid);
-      for (const [m, p] of [['POST', '/categories'], ['PUT', '/budgets'], ['POST', '/rules'], ['POST', '/goals'], ['PUT', '/profile'], ['PUT', '/fx'], ['POST', '/notifications/read']] as const) expect((await send(m, p, {})).status, `${uid} ${m} ${p}`).not.toBe(403);
+      for (const [m, p] of [['POST', '/categories'], ['PUT', '/budgets'], ['POST', '/rules'], ['POST', '/goals'], ['PUT', '/profile'], ['POST', '/notifications/read']] as const) expect((await send(m, p, {})).status, `${uid} ${m} ${p}`).not.toBe(403);
     }
+  });
+  it('exchange-rate overrides are owner-only: an editor is refused, an owner is not', async () => {
+    await signInAs(editor); expect((await send('PUT', '/fx', { quote: 'EUR', rate: 0.9 })).status).toBe(403); expect((await send('DELETE', '/fx/EUR')).status).toBe(403);
+    await signInAs(owner); expect((await send('PUT', '/fx', { quote: 'EUR', rate: 0.9 })).status).toBe(200);
   });
   it('workspace settings are owner-only: an editor is refused, an owner is not, and nothing changes on refusal', async () => {
     await signInAs(editor); const before = JSON.stringify(get('SELECT * FROM workspaces WHERE id=?', wid));

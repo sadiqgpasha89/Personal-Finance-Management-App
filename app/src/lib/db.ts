@@ -16,6 +16,8 @@ export function db(): DatabaseSync {
 /** Adds columns to tables created by earlier versions (CREATE TABLE IF NOT EXISTS never alters). */
 function migrate(d: DatabaseSync) {
   const addCol = (table: string, col: string, ddl: string) => { if (!(d.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`); };
+  addCol('fx_rates', 'source', 'TEXT'); addCol('fx_rates', 'effective_at', 'TEXT'); addCol('fx_rates', 'fetched_at', 'TEXT'); addCol('fx_rates', 'version', 'INTEGER NOT NULL DEFAULT 0');
+  d.exec("UPDATE fx_rates SET source='demo-seed' WHERE source IS NULL");
   addCol('transactions', 'card_id', 'INTEGER REFERENCES cards(id) ON DELETE SET NULL');
   addCol('transactions', 'payment_method', 'TEXT');
   addCol('transactions', 'upi_vpa', 'TEXT');
@@ -74,7 +76,13 @@ CREATE TABLE IF NOT EXISTS bill_payments(id INTEGER PRIMARY KEY, recurring_id IN
 CREATE TABLE IF NOT EXISTS manual_assets(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, name TEXT NOT NULL, kind TEXT NOT NULL, value INTEGER NOT NULL, currency TEXT DEFAULT 'USD', is_liability INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS holdings(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, symbol TEXT NOT NULL, asset_class TEXT DEFAULT 'stock', quantity REAL NOT NULL, cost_basis INTEGER NOT NULL, price INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS net_worth_snapshots(workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, date TEXT NOT NULL, assets INTEGER, liabilities INTEGER, net_worth INTEGER, PRIMARY KEY(workspace_id,date));
+-- Provider (reference) rates, one row per currency, in units of that currency per 1 USD. Shared by all workspaces; only the
+-- scheduled refresh writes it. source/effective_at say where a rate came from and how old it is; NULL means 'never verified'.
 CREATE TABLE IF NOT EXISTS fx_rates(quote TEXT PRIMARY KEY, rate REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS fx_rate_history(id INTEGER PRIMARY KEY, quote TEXT NOT NULL, rate REAL NOT NULL, source TEXT NOT NULL, effective_at TEXT NOT NULL, fetched_at TEXT NOT NULL, version INTEGER NOT NULL);
+-- A workspace's own manual rate for one currency. Never visible to, or used by, another workspace.
+CREATE TABLE IF NOT EXISTS fx_overrides(workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, quote TEXT NOT NULL, rate REAL NOT NULL CHECK(rate > 0), note TEXT, set_by INTEGER, set_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(workspace_id, quote));
+CREATE TABLE IF NOT EXISTS fx_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL, type TEXT, title TEXT, body TEXT, read_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, dedupe_key TEXT, UNIQUE(workspace_id,dedupe_key));
 CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY, workspace_id INTEGER, actor_id INTEGER, entity TEXT, entity_id INTEGER, action TEXT, detail TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, full_name TEXT, phone TEXT, date_of_birth TEXT, country TEXT, city TEXT,
@@ -100,6 +108,7 @@ CREATE TABLE IF NOT EXISTS linked_accounts(id INTEGER PRIMARY KEY, workspace_id 
 CREATE TABLE IF NOT EXISTS credit_consents(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL, user_id INTEGER NOT NULL, purpose TEXT NOT NULL, text_version TEXT NOT NULL, given_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS credit_reports(id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, provider TEXT NOT NULL, sample INTEGER NOT NULL DEFAULT 1,
   pan_last4 TEXT, score INTEGER, fetched_at TEXT DEFAULT CURRENT_TIMESTAMP, payload_json TEXT NOT NULL);
+-- Placeholder rates so a fresh database runs at all. They carry source 'demo-seed' (see migrate) and are reported as UNVERIFIED everywhere until a provider refresh or an owner override replaces them.
 INSERT OR IGNORE INTO fx_rates(quote,rate) VALUES('USD',1),('EUR',0.92),('GBP',0.79),('INR',83.2),('CAD',1.36),('AUD',1.52),('JPY',150);
 `;
 
