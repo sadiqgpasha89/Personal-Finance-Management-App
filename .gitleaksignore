@@ -1,0 +1,2 @@
+# Synthetic idempotency header value in a bureau contract test (not a secret); the line was reworded in a later commit.
+758c449426050e962fa48af360cd68100a005b8e:services/bureau/src/contract.test.ts:generic-api-key:11

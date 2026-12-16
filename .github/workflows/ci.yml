@@ -71,6 +71,7 @@ jobs:
           curl -fsS -o /dev/null http://localhost:3100/login
           sleep 3
       - name: Smoke test (register, ledger, bank consent and import, sample credit report, assistant, goal schedule, deletion)
+        shell: bash   # bash with pipefail, so a failing smoke test fails the step even though its output goes through tee
         run: python3 scripts/e2e-smoke.py 2>&1 | tee reports/e2e/smoke.log
       - name: Stop the stack
         if: always()
@@ -102,6 +103,7 @@ jobs:
       - name: Start the stack and wait for every health check
         run: docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --wait --wait-timeout 240
       - name: Smoke test against the deployed stack
+        shell: bash   # bash with pipefail, so a failing smoke test fails the step even though its output goes through tee
         run: python3 scripts/e2e-smoke.py 2>&1 | tee reports/compose/smoke.log
       - name: Container state and logs
         if: always()

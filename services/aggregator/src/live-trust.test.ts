@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { buildAggregator } from './main.ts';
+import { buildAggregator, aaOptionsFromEnv } from './main.ts';
 import { Fiu } from './fiu.ts';
 import { newRsa, signDetached, kidOf } from './crypto.ts';
 import { validateLive, pemBlocks } from './trust.ts';
@@ -188,4 +188,10 @@ test('notification schema and transitions as pure functions', () => {
   const ok = { ver: '2.0.0', timestamp: NOW.toISOString(), txnid: 't-1', Notifier: { type: 'AA', id: 'a' }, ConsentStatusNotification: { consentHandle: 'h-1', consentId: null, consentStatus: 'PENDING' } };
   assert.equal(parseNotification(ok, NOW.getTime()).status, 'PENDING'); assert.throws(() => parseNotification(null, 0)); assert.throws(() => parseNotification({}, 0));
   assert.equal(transition('PENDING', 'ACTIVE'), 'apply'); assert.equal(transition('ACTIVE', 'ACTIVE'), 'noop'); assert.equal(transition('REVOKED', 'ACTIVE'), 'refuse'); assert.equal(transition('REVOKE_PENDING', 'ACTIVE'), 'refuse'); assert.equal(transition('WEIRD', 'ACTIVE'), 'refuse');
+});
+
+test('empty environment variables, as Compose passes unset ones, count as not set', () => {
+  const o = aaOptionsFromEnv({ AA_BASE_URL: '', FIU_ID: '  ', FIU_API_KEY: '', FIU_PRIVATE_KEY_PEM: '', AA_PUBLIC_KEY_PEM: '', AA_REDIRECT_TEMPLATE: '', FIU_KEY_ID: '' });
+  assert.deepEqual(Object.values(o).filter((x) => x !== undefined), []);
+  const set = aaOptionsFromEnv({ AA_BASE_URL: 'https://aa.example.test', FIU_PRIVATE_KEY_PEM: 'line1\\nline2' }); assert.equal(set.aaBaseUrl, 'https://aa.example.test'); assert.equal(set.privatePem, 'line1\nline2');
 });
