@@ -37,8 +37,9 @@ services:
     <<: *common
     build: { context: .., dockerfile: deploy/Dockerfile.service, args: { SERVICE: bureau } }
     networks: [backend, edge]            # outbound only matters for a live bureau partner; remove 'edge' in sandbox mode
-    environment: { SERVICE_PRIVATE_KEY_FILE: /run/secrets/service_key, SERVICE_PUBLIC_KEYS_FILE: /run/secrets/service_public_keys, PORT: "3202", BUREAU_PROVIDER: "${BUREAU_PROVIDER:-sandbox}", BUREAU_BASE_URL: "${BUREAU_BASE_URL:-}", BUREAU_API_KEY: "${BUREAU_API_KEY:-}" }
+    environment: { SERVICE_PRIVATE_KEY_FILE: /run/secrets/service_key, SERVICE_PUBLIC_KEYS_FILE: /run/secrets/service_public_keys, PORT: "3202", BUREAU_PROVIDER: "${BUREAU_PROVIDER:-sandbox}", BUREAU_BASE_URL: "${BUREAU_BASE_URL:-}", BUREAU_API_KEY: "${BUREAU_API_KEY:-}", BUREAU_DATA_DIR: /data, BUREAU_DAILY_LIMIT: "${BUREAU_DAILY_LIMIT:-1}", BUREAU_MONTHLY_LIMIT: "${BUREAU_MONTHLY_LIMIT:-3}" }
     secrets: [{ source: bureau_key, target: service_key }, service_public_keys]
+    volumes: [bureau-data:/data]            # the enquiry ledger: cooldown and limits live here, so run ONE bureau instance per volume
   assistant:
     <<: *common
     build: { context: .., dockerfile: deploy/Dockerfile.assistant }
@@ -55,7 +56,7 @@ services:
     secrets: [{ source: scheduler_key, target: service_key }, service_public_keys]
 # `backend` has no route to the internet. The scheduler lives only there. The assistant also joins `edge` so it can reach the model you configure; with no model configured, or a local one, nothing is sent out.
 networks: { backend: { internal: true }, edge: {} }
-volumes: { core-data: {}, aggregator-data: {}, assistant-data: {} }
+volumes: { core-data: {}, aggregator-data: {}, bureau-data: {}, assistant-data: {} }
 # One private key per service: a container can read only its own, so compromising one service cannot produce a token that verifies as another. Public keys are shared.
 secrets:
   core_key: { file: ./keys/core.key }

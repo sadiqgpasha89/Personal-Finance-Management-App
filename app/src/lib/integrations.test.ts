@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 process.env.LEDGERLY_DB = ':memory:';
-const calls: any[] = []; let aggData: any = { accounts: [] };
+const calls: any[] = []; let bureauFail: any = null; let seenConsent: any = null; let aggData: any = { accounts: [] };
 vi.mock('./integrations/services', async (orig) => { const m: any = await orig(); return { ...m, call: async (svc: string, path: string, o: any) => { calls.push({ svc, path, o });
   if (path === '/v1/consents' && o?.body) return { id: 'agg-1', approval_url: 'http://x/approve' }; if (path.endsWith('/fetch')) return aggData; if (path.startsWith('/v1/consents/')) return { status: 'ACTIVE', expires_at: '2027-01-01' };
-  if (path === '/v1/reports') return { report: { provider: 'sandbox', sample: true, subject: { pan_last4: '234F' }, score: { value: 712, band: 'good', model: 'x' }, factors: [], summary: { utilization: 0.2 }, tradelines: [], enquiries: [] } }; return {}; } }; });
+  if (path === '/v1/reports' && bureauFail) { seenConsent = (await import('./db')).get("SELECT outcome FROM credit_consents WHERE idempotency_key=?", o.body.idempotency_key); throw bureauFail; } if (path === '/v1/reports') return { enquiry_id: 41, reused: false, report: { provider: 'sandbox', sample: true, subject: { pan_last4: '234F' }, score: { value: 712, band: 'good', model: 'x' }, factors: [], summary: { utilization: 0.2 }, tradelines: [], enquiries: [] } }; return {}; } }; });
 import { all, get, run } from './db';
 import { createUser, Ctx } from './auth';
 import * as S from './service';
@@ -37,12 +37,21 @@ describe('bank links (Account Aggregator) in core', () => {
   });
 });
 describe('credit reports in core', () => {
+  it('records consent before calling the bureau, links it to the outcome, and a retry with the same key never makes a second enquiry', async () => {
+    const { ServiceError } = await import('./integrations/services'); const b = { name: 'Ira', dob: '1990-01-01', pan: 'ABCPE1234F', mobile: '9876543210', consent: true as const };
+    bureauFail = new ServiceError(502, 'provider_error', 'declined'); await expect(fetchReport(c, { ...b, idempotencyKey: 'key-failure-1' })).rejects.toThrow();
+    expect(seenConsent.outcome).toBe('requested'); expect(get('SELECT outcome FROM credit_consents WHERE idempotency_key=?', 'key-failure-1')!.outcome).toBe('failed:provider_error'); bureauFail = null;
+    const n0 = calls.filter((x) => x.path === '/v1/reports').length; const id1 = await fetchReport(c, { ...b, idempotencyKey: 'key-failure-1' }); const id2 = await fetchReport(c, { ...b, idempotencyKey: 'key-failure-1' });
+    expect(id2).toBe(id1); expect(calls.filter((x) => x.path === '/v1/reports').length - n0).toBe(1);
+    expect(get('SELECT outcome,report_id,bureau_enquiry_id FROM credit_consents WHERE idempotency_key=?', 'key-failure-1')).toMatchObject({ outcome: 'fetched', report_id: id1, bureau_enquiry_id: 41 }); expect(get('SELECT COUNT(*) n FROM credit_consents WHERE idempotency_key=?', 'key-failure-1')!.n).toBe(1);
+    await deleteReports(c); (await import('./db')).run('DELETE FROM credit_consents');   // leave the shared database as the next test expects it
+  });
   it('needs consent, stores the score and only the last 4 of the PAN, records the consent, and can be deleted', async () => {
     await expect(fetchReport(c, { name: 'Ira', dob: '1990-01-01', pan: 'ABCPE1234F', mobile: '9876543210', consent: false })).rejects.toThrow(/Consent/);
     await fetchReport(c, { name: 'Ira', dob: '1990-01-01', pan: 'ABCPE1234F', mobile: '9876543210', consent: true });
     const sent = calls.filter((x) => x.path === '/v1/reports').at(-1)!.o.body; expect(sent.pan).toBe('ABCPE1234F'); expect(sent.consent).toMatchObject({ given: true });
     expect(JSON.stringify(all('SELECT * FROM credit_reports'))).not.toContain('ABCPE'); expect(get('SELECT COUNT(*) n FROM credit_consents')!.n).toBe(1);
-    const o = creditOverview(c); expect(o.latest.score.value).toBe(712); expect(o.history).toHaveLength(1); deleteReports(c); expect(creditOverview(c).latest).toBeNull();
+    const o = creditOverview(c); expect(o.latest.score.value).toBe(712); expect(o.history).toHaveLength(1); await deleteReports(c); expect(creditOverview(c).latest).toBeNull(); expect(calls.some((x) => x.path === '/v1/users/erase')).toBe(true);
   });
 });
 describe('internal API', () => {

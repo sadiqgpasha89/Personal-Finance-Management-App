@@ -119,3 +119,16 @@ Limits: no provider is configured by default and none was contacted by the tests
 ## Aggregator live-mode trust
 
 Live mode validates its keys and endpoints at startup, always verifies the AA consent signature, and accepts only signed, fresh, non-replayed, correctly correlated and legally ordered webhook notifications. See [AA-LIVE.md](AA-LIVE.md) for configuration, key rotation and certificate rollover.
+
+
+## Credit report enquiries (bureau ledger)
+
+Every bureau enquiry goes through a durable ledger in the bureau service (`BUREAU_DATA_DIR/bureau.db`), keyed by user, purpose and a request key.
+
+* **Claim before send.** `claim()` runs in one `BEGIN IMMEDIATE` transaction: it checks the request key, any in-flight call, the cooldown and (for real providers) the daily, monthly and attempt limits, then records the claim and the consent version/time. Only then is the partner called, with an `Idempotency-Key` header.
+* **States.** `IN_PROGRESS` (90 s lease) → `SUCCEEDED`, `FAILED` (the partner clearly refused; retry with the same key is allowed) or `AMBIGUOUS` (timeout, dropped connection, unreadable reply, or an abandoned lease). An ambiguous enquiry is **never re-sent automatically**; it counts toward cooldown and limits, so a later fresh request can only go out after the cooldown.
+* **Duplicates.** The same key returns the stored report (`reused: true`). A different key during the cooldown, or while another call is in flight, is refused (429/409).
+* **Data kept.** Last four of the PAN and birth year only (no name, mobile or full PAN/DOB), plus the report for reuse. `POST /v1/users/erase` removes the report and those hints; core calls it when saved reports are deleted. Account deletion should call it too (issue #9).
+* **Core.** The consent row is written before the call and linked to the outcome (`requested` → `fetched`/`reused`/`failed:<code>`). A retry with the same key resolves to the same report.
+* **Deployment limit.** The ledger is SQLite on a volume. Instances that share the volume share the ledger, but SQLite on network file systems is unreliable, so run **one bureau instance per volume** (compose does this). True multi-host replicas would need a networked database behind `Ledger`; not done.
+* **UI.** The credit page shows a sample-data notice for the sandbox provider and, for a real provider, a notice that fetching creates a real enquiry, the limits, and that a fee may apply.

@@ -19,6 +19,8 @@ function migrate(d: DatabaseSync) {
   addCol('fx_rates', 'source', 'TEXT'); addCol('fx_rates', 'effective_at', 'TEXT'); addCol('fx_rates', 'fetched_at', 'TEXT'); addCol('fx_rates', 'version', 'INTEGER NOT NULL DEFAULT 0');
   d.exec("UPDATE fx_rates SET source='demo-seed' WHERE source IS NULL");
   // Consent lifecycle (see connections.ts). Links 'revoked' before this existed were never confirmed with the AA, so they are LOCAL_UNLINKED until reconciliation proves otherwise.
+  addCol('credit_consents', 'idempotency_key', 'TEXT'); addCol('credit_consents', 'outcome', "TEXT NOT NULL DEFAULT 'fetched'"); addCol('credit_consents', 'report_id', 'INTEGER'); addCol('credit_consents', 'bureau_enquiry_id', 'INTEGER'); addCol('credit_reports', 'bureau_enquiry_id', 'INTEGER');
+  d.exec('CREATE UNIQUE INDEX IF NOT EXISTS credit_consents_idem ON credit_consents(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
   addCol('bank_links', 'revocation_error', 'TEXT'); addCol('bank_links', 'revoke_requested_at', 'TEXT'); addCol('bank_links', 'remote_status', 'TEXT'); addCol('bank_links', 'remote_checked_at', 'TEXT'); addCol('bank_links', 'revoke_attempts', 'INTEGER NOT NULL DEFAULT 0');
   d.exec("UPDATE bank_links SET status='LOCAL_UNLINKED' WHERE status='REVOKED'");
   addCol('bank_links', 'lease_token', 'TEXT'); addCol('bank_links', 'lease_until', 'INTEGER'); addCol('bank_links', 'sync_cursor', 'TEXT');
