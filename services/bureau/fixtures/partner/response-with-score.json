@@ -1,0 +1,29 @@
+{
+  "score": 742,
+  "tradelines": [
+    {
+      "type": "credit_card",
+      "lender": "Example Bank",
+      "opened": "2021-03-01",
+      "limit_or_amount": 20000000,
+      "balance": 4000000,
+      "overdue": 0,
+      "status": "active",
+      "dpd_history": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "enquiries": [
+    {
+      "date": "2026-10-01",
+      "lender": "Example Bank",
+      "purpose": "Credit card"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "headers": {
+    "authorization": "Bearer <BUREAU_API_KEY>",
+    "content-type": "application/json",
+    "idempotency-key": "<user id>-<request key>"
+  },
+  "body_fields": [
+    "name",
+    "dob",
+    "pan",
+    "mobile"
+  ],
+  "never_sent": [
+    "consent",
+    "idempotency_key",
+    "user id",
+    "workspace id"
+  ]
+}

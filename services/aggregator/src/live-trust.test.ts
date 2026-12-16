@@ -60,8 +60,8 @@ test('during a rollover several AA keys are trusted, each checked on its own; du
 test('live startup fails without keys, never touches the sandbox key file, and rejects the sandbox key', async () => {
   const dir = tmp();
   try {
-    assert.throws(() => buildAggregator({ port: 0, trust, dataDir: dir, mode: 'live', publicUrl: 'https://agg.example.test', allowedRedirectOrigins: [CORE], ...good(), aaPublicPem: undefined } as any), /Live mode cannot start[\s\S]*AA_PUBLIC_KEY_PEM/);
-    assert.throws(() => buildAggregator({ port: 0, trust, dataDir: dir, mode: 'live', publicUrl: 'https://agg.example.test', allowedRedirectOrigins: [CORE], ...good(), privatePem: undefined } as any), /FIU_PRIVATE_KEY_PEM/);
+    assert.throws(() => buildAggregator({ port: 0, trust, dataDir: dir, mode: 'live', ...good(), aaPublicPem: undefined } as any), /Live mode cannot start[\s\S]*AA_PUBLIC_KEY_PEM/);
+    assert.throws(() => buildAggregator({ port: 0, trust, dataDir: dir, mode: 'live', ...good(), privatePem: undefined } as any), /FIU_PRIVATE_KEY_PEM/);
     assert.equal(fs.existsSync(path.join(dir, 'fiu-key.json')), false, 'a failed live start does not create sandbox key material');
     const sb = buildAggregator({ port: 0, trust, dataDir: dir, mode: 'sandbox', publicUrl: 'http://127.0.0.1:0', allowedRedirectOrigins: ['http://localhost:3100'] }); sb.db.close();   // creates the sandbox key file
     const sandboxKey = JSON.parse(fs.readFileSync(path.join(dir, 'fiu-key.json'), 'utf8'));
@@ -93,8 +93,8 @@ test('an unsigned, wrongly signed or tampered consent artefact is never used to 
 
 // ---------- the live webhook ----------
 async function liveService(aaKeys: string) {
-  const dir = tmp(); const port = 39801 + Math.floor(Math.random() * 400); let now = NOW.getTime();
-  const svc = buildAggregator({ port, trust, dataDir: dir, mode: 'live', ...good(), aaPublicPem: aaKeys, now: () => new Date(now) } as any); await svc.listen();
+  const dir = tmp(); let now = NOW.getTime();
+  const svc = buildAggregator({ port: 0, trust, dataDir: dir, mode: 'live', ...good(), aaPublicPem: aaKeys, now: () => new Date(now) } as any); await new Promise<void>((r) => svc.server.listen(0, r)); const port = (svc.server.address() as any).port as number;
   let n = 0; const mk = (status = 'PENDING', user = 7, wid = 3) => { const handle = 'h-' + randomUUID(); const id = 'row-' + ++n + '-' + randomUUID(); svc.db.prepare('INSERT INTO consents(id,user_id,wid,aa_handle,handle,status,created_at) VALUES(?,?,?,?,?,?,?)').run(id, user, wid, 'anumati', handle, status, NOW.toISOString()); return { id, handle }; };
   const fill = (tpl: any, v: Record<string, string>) => JSON.parse(JSON.stringify(tpl).replace(/\{\{(\w+)\}\}/g, (_m, k) => v[k] ?? ''));
   const post = async (payload: unknown, o: { key?: string; raw?: string; sig?: string | null } = {}) => { const raw = o.raw ?? JSON.stringify(payload); const sig = o.sig === undefined ? signDetached(raw, o.key ?? aaKey.privatePem, 'aa-kid') : o.sig; const r = await fetch(`http://127.0.0.1:${port}/v1/webhooks/aa/consent`, { method: 'POST', headers: { 'content-type': 'application/json', ...(sig ? { 'x-jws-signature': sig } : {}) }, body: raw }); return { status: r.status, body: await r.json().catch(() => ({})) as any }; };
