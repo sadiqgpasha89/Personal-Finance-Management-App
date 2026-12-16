@@ -11,3 +11,4 @@ deploy/keys/
 *.key
 reports/
 stack.pid
+__pycache__/

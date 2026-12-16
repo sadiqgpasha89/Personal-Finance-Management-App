@@ -1,5 +1,7 @@
 """Small layout kit on top of reportlab platypus."""
 import os, matplotlib
+from reportlab import rl_config
+rl_config.invariant = 1   # fixed PDF dates and ids so identical sources give identical bytes
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.lib import colors
@@ -38,8 +40,8 @@ S = {
 
 
 class Doc(BaseDocTemplate):
-    def __init__(self, path, title):
-        super().__init__(path, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=M + 4 * mm, bottomMargin=M, title=title, author="Ledgerly", subject="Algorithms and agentic solutions")
+    def __init__(self, path, title, keywords=""):
+        super().__init__(path, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=M + 4 * mm, bottomMargin=M, title=title, author="Ledgerly", subject="Algorithms and agentic solutions", keywords=keywords)
         fr = Frame(M, M, W, PAGE_H - 2 * M - 4 * mm, id="f", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
         self.addPageTemplates([PageTemplate(id="cover", frames=[Frame(M, M, W, PAGE_H - 2 * M, id="c")], onPage=lambda c, d: None), PageTemplate(id="main", frames=[fr], onPage=self.chrome)])
         self.heading_n = 0; self.current_part = ''
