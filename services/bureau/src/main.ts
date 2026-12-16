@@ -37,6 +37,7 @@ export function buildBureau(o: BureauOpts) {
       catch (e: any) { ledger.fail(claim.id, String(e.code ?? 'provider_error'), e.ambiguous !== false); throw new HttpError(e.status ?? 502, e.code ?? 'provider_error', e.ambiguous === false ? 'The credit bureau declined the request. Nothing was charged; try again later.' : 'The credit bureau did not confirm the request. It will not be sent again automatically; check back after the cooldown.'); }   // never echo provider internals or inputs
     } },
     { method: 'POST', path: '/v1/users/erase', callers: ['core'], handler: (c) => ({ erased: ledger.erase(c.claims!.sub!) }) },
+    { method: 'POST', path: '/v1/retention/purge', callers: ['core'], user: false, handler: () => ({ purged: ledger.purgeErased() }) },
   ];
   const svc = createService({ name: 'bureau', port: o.port, trust: o.trust, routes }); return Object.assign(svc, { ledger });
 }

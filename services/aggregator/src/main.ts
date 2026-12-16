@@ -18,6 +18,7 @@ export function buildAggregator(o: { port: number; trust: Trust; dataDir: string
   // Only consent metadata lives here. Account and transaction data is fetched on demand and returned to the caller, never stored.
   db.exec(`CREATE TABLE IF NOT EXISTS consents(id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, wid INTEGER NOT NULL, aa_handle TEXT NOT NULL, handle TEXT NOT NULL UNIQUE, consent_id TEXT, status TEXT NOT NULL, mobile_masked TEXT, created_at TEXT NOT NULL, expires_at TEXT, last_sync_at TEXT, range_from TEXT)`);
   // Consent lifecycle, kept durably: every state change with the evidence the AA gave. No financial data goes in here.
+  for (const [t, c, d] of [['consents', 'retain_until', 'TEXT']] as const) if (!(db.prepare(`PRAGMA table_info(${t})`).all() as any[]).some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`);
   db.exec(`CREATE TABLE IF NOT EXISTS consent_events(id INTEGER PRIMARY KEY, consent_row TEXT NOT NULL, at TEXT NOT NULL, event TEXT NOT NULL, from_status TEXT, to_status TEXT, aa_status TEXT, detail TEXT)`);
   for (const [col, ddl] of [['revoke_requested_at', 'TEXT'], ['revoke_attempts', 'INTEGER NOT NULL DEFAULT 0'], ['last_error', 'TEXT'], ['remote_status', 'TEXT'], ['remote_checked_at', 'TEXT'], ['confirmed_revoked_at', 'TEXT']]) if (!(db.prepare('PRAGMA table_info(consents)').all() as any[]).some((x) => x.name === col)) db.exec(`ALTER TABLE consents ADD COLUMN ${col} ${ddl}`);
   // Live and sandbox trust are built separately and never share keys: live validates everything up front and never touches the sandbox key file.
@@ -127,6 +128,25 @@ export function buildAggregator(o: { port: number; trust: Trust; dataDir: string
       if (t === 'noop') { receipt('noop', cur, n.status); return ack; }
       setState(cur, n.status, 'notification', n.status, `txn ${n.txnid}`, { consent_id: n.consentId ?? cur.consent_id, ...(n.status === 'REVOKED' ? { confirmed_revoked_at: nowIso(), last_error: null } : {}) });
       receipt('applied', cur, n.status); return ack;
+    } },
+    // Account deletion. Only once every consent is settled (withdrawn, rejected or expired). The consent lifecycle rows are then kept as evidence, with the
+    // person's identifiers removed, until retain_until; /v1/retention/purge removes them after that.
+    { method: 'POST', path: '/v1/users/erase', callers: ['core'], handler: (c) => {
+      const uid = c.claims!.sub!; const open = db.prepare("SELECT COUNT(*) n FROM consents WHERE user_id=? AND status NOT IN ('REVOKED','REJECTED','EXPIRED')").get(uid) as any;
+      if (open.n) throw new HttpError(409, 'consents_not_settled', `${open.n} bank consent(s) are not confirmed withdrawn yet`, { open: String(open.n) });
+      const days = Math.max(0, Number(c.body.retain_days ?? 365)); const until = new Date((o.now?.() ?? new Date()).getTime() + days * 86_400_000).toISOString();
+      const rows = db.prepare('SELECT id FROM consents WHERE user_id=?').all(uid) as any[];
+      db.exec('BEGIN'); try {
+        db.prepare("UPDATE webhook_receipts SET user_id=NULL, wid=NULL WHERE user_id=?").run(uid);
+        db.prepare("UPDATE consents SET user_id=-1, wid=-1, mobile_masked=NULL, retain_until=? WHERE user_id=?").run(until, uid);
+        db.prepare("UPDATE consent_events SET detail=NULL WHERE consent_row IN (SELECT id FROM consents WHERE retain_until=? AND user_id=-1)").run(until);
+        db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+      return { anonymised: rows.length, retain_until: rows.length ? until : null };
+    } },
+    { method: 'POST', path: '/v1/retention/purge', callers: ['core'], user: false, handler: () => {
+      const t = (o.now?.() ?? new Date()).toISOString(); const old = (db.prepare("SELECT id FROM consents WHERE user_id=-1 AND retain_until IS NOT NULL AND retain_until<=?").all(t) as any[]).map((r) => r.id);
+      for (const id of old) { db.prepare('DELETE FROM consent_events WHERE consent_row=?').run(id); db.prepare('DELETE FROM webhook_receipts WHERE consent_row=?').run(id); db.prepare('DELETE FROM consents WHERE id=?').run(id); }
+      return { purged: old.length };
     } },
     ...(sandbox?.routes ?? []),
   ];

@@ -21,6 +21,10 @@ services:
       LEDGERLY_CHAT_MODEL: ${LEDGERLY_CHAT_MODEL:-}
       AGGREGATOR_URL: http://aggregator:3201
       BUREAU_URL: http://bureau:3202
+      CONSENT_EVIDENCE_RETENTION_DAYS: ${CONSENT_EVIDENCE_RETENTION_DAYS:-365}
+      AUDIT_EVIDENCE_RETENTION_DAYS: ${AUDIT_EVIDENCE_RETENTION_DAYS:-365}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-35}
+      DELETION_RECEIPT_RETENTION_DAYS: ${DELETION_RECEIPT_RETENTION_DAYS:-90}
       ASSISTANT_URL: http://assistant:3203
     secrets: [{ source: core_key, target: service_key }, service_public_keys]
     volumes: [core-data:/data]

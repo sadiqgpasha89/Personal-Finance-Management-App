@@ -21,6 +21,9 @@ function migrate(d: DatabaseSync) {
   // Consent lifecycle (see connections.ts). Links 'revoked' before this existed were never confirmed with the AA, so they are LOCAL_UNLINKED until reconciliation proves otherwise.
   addCol('credit_consents', 'idempotency_key', 'TEXT'); addCol('credit_consents', 'outcome', "TEXT NOT NULL DEFAULT 'fetched'"); addCol('credit_consents', 'report_id', 'INTEGER'); addCol('credit_consents', 'bureau_enquiry_id', 'INTEGER'); addCol('credit_reports', 'bureau_enquiry_id', 'INTEGER');
   d.exec('CREATE UNIQUE INDEX IF NOT EXISTS credit_consents_idem ON credit_consents(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
+  addCol('credit_consents', 'retain_until', 'TEXT'); addCol('credit_consents', 'hold_reason', 'TEXT'); addCol('audit_log', 'retain_until', 'TEXT'); addCol('audit_log', 'hold_reason', 'TEXT');
+  d.exec(`CREATE TABLE IF NOT EXISTS legal_holds(user_id INTEGER PRIMARY KEY, reason TEXT NOT NULL, placed_at TEXT DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS deletion_jobs(id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, wids TEXT NOT NULL, state TEXT NOT NULL, steps_json TEXT NOT NULL, consents_json TEXT, attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT, retain_until TEXT NOT NULL)`);
   addCol('bank_links', 'revocation_error', 'TEXT'); addCol('bank_links', 'revoke_requested_at', 'TEXT'); addCol('bank_links', 'remote_status', 'TEXT'); addCol('bank_links', 'remote_checked_at', 'TEXT'); addCol('bank_links', 'revoke_attempts', 'INTEGER NOT NULL DEFAULT 0');
   d.exec("UPDATE bank_links SET status='LOCAL_UNLINKED' WHERE status='REVOKED'");
   addCol('bank_links', 'lease_token', 'TEXT'); addCol('bank_links', 'lease_until', 'INTEGER'); addCol('bank_links', 'sync_cursor', 'TEXT');

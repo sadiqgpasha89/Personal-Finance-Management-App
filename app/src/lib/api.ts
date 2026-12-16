@@ -21,6 +21,7 @@ import { handleInternal } from './internal';
 import { Perm, can, isPerm } from './permissions';
 import { FX_BASE, listForWorkspace, snapshot as fxSnapshot, workspaceCurrencies, quoteFor, setOverride as setFxOverride, clearOverride as clearFxOverride } from './fx';
 import { listLinks, providers, startLink, syncLink, syncStaleLinks, unlink } from './connections';
+import { deleteAccount, policy, reportOf } from './deletion';
 import { CONSENT_TEXT, creditOverview, deleteReports, fetchReport, providerInfo } from './credit';
 import { deleteSchedule, getSchedule, runDueGoalSchedules, saveSchedule, scheduleSchema } from './goalsched';
 import { llmConfigured } from './chat/agent';
@@ -84,12 +85,13 @@ route('PATCH', '/settings', 'owner', (c, { body }) => {
   if (b.onboarded != null) run('UPDATE workspaces SET onboarded=? WHERE id=?', +b.onboarded, c.wid);
   return { ok: true };
 });
+route('GET', '/deletion-policy', 'public', async () => policy());
+route('GET', '/deletion/:token', 'public', async (_c, { params }) => { const r = reportOf(String(params[0] ?? '')); if (!r) throw new ApiError(404, 'No such deletion receipt (it may have expired)', 'not_found'); return r; });
 route('POST', '/me/delete', 'self', async (c, { body }) => {
   const b = parse(z.object({ password: z.string(), confirm: z.literal('DELETE') }), body);
   const u = get('SELECT * FROM users WHERE id=?', c.userId)!; if (!verifyPassword(b.password, u.pw_hash)) throw new ApiError(403, 'Password is incorrect', 'invalid_credentials', { password: 'Incorrect' });
-  await conversations.removeAll(c);
-  tx(() => { run('DELETE FROM workspaces WHERE owner_id=?', c.userId); run('DELETE FROM users WHERE id=?', c.userId); });
-  await endSession(); return { ok: true };
+  const report = await deleteAccount(c.userId);
+  await endSession(); return report;   // `complete` is false, with the steps that remain, when another service has not confirmed yet
 });
 route('POST', '/demo', 'write', (c) => { if (get('SELECT 1 FROM accounts WHERE workspace_id=?', c.wid)) throw new ApiError(409, 'Demo data can only be loaded into an empty workspace', 'conflict'); seedDemo(c); return { ok: true }; });
 
