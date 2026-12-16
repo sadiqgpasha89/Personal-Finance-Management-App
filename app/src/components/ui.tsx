@@ -62,3 +62,14 @@ export function useToast() {
 export const Stat = ({ label, children, sub }: { label: string; children: ReactNode; sub?: ReactNode }) => <div className="card"><p className="text-xs text-mute">{label}</p><p className="text-2xl font-semibold mt-1 num">{children}</p>{sub && <p className="text-xs text-mute mt-1">{sub}</p>}</div>;
 export const CHART = ['rgb(var(--brand))', '#4f7fd6', '#d9822b', '#9b59b6', '#c0504d', '#3aa6b9', '#8a9a3b', '#b8860b'];
 export const grid = 'rgb(var(--line))', axis = { fontSize: 11, fill: 'rgb(var(--mute))' };
+
+/** Says which exchange rates a summary used and warns when they are placeholders or out of date. Renders nothing when there is nothing to say. */
+export function FxNote({ fx }: { fx?: { status: string; as_of: string | null; rates: { currency: string; rate: number; origin: string; source: string; status: string }[]; warnings: string[] } | null }) {
+  if (!fx || !fx.rates?.length) return null;
+  const bad = fx.warnings.length > 0;
+  return <details className={`card mb-4 text-sm ${bad ? 'border-warn/50' : ''}`} role={bad ? 'alert' : undefined}>
+    <summary className="cursor-pointer">{bad ? '⚠ ' : ''}Exchange rates used{fx.as_of ? ` (as of ${fx.as_of.slice(0, 10)})` : ''}: {fx.status === 'override' ? 'includes your own rates' : fx.status}</summary>
+    {bad && <ul className="list-disc pl-5 mt-2">{fx.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+    <ul className="mt-2 text-mute">{fx.rates.map((r) => <li key={r.currency}>{r.currency}: {r.rate} per USD · {r.origin === 'workspace-override' ? 'your override' : r.source} · {r.status}</li>)}</ul>
+  </details>;
+}

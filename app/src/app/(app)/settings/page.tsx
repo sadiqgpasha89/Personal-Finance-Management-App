@@ -6,7 +6,7 @@ import { Field, Loading, Modal, PageHeader, useToast, Gate } from '@/components/
 
 export default function Settings() {
   const s = useSession(); const w = s.me.workspace!; const toast = useToast(); const router = useRouter();
-  const rules = useApi<any[]>('/rules'); const cats = useApi<any[]>('/categories'); const fx = useApi<any[]>('/fx'); const act = useApi<any[]>('/activity');
+  const rules = useApi<any[]>('/rules'); const cats = useApi<any[]>('/categories'); const fx = useApi<any>('/fx'); const act = useApi<any[]>('/activity');
   const [name, setName] = useState(w.name); const [cur, setCur] = useState(w.base_currency); const [day, setDay] = useState(String(w.month_start_day)); const [del, setDel] = useState(false); const [rule, setRule] = useState(false);
   const save = async () => { try { await api('/settings', { method: 'PATCH', body: { name, base_currency: cur, month_start_day: +day } }); s.refresh(); invalidate(); toast.show('Settings saved'); } catch (e) { toast.show((e as ApiFail).message); } };
   return <>
@@ -22,15 +22,23 @@ export default function Settings() {
       <div className="card"><div className="flex justify-between items-center mb-2"><h2 className="font-medium">Auto-categorization rules</h2><div className="flex gap-2"><button className="btn" onClick={async () => { const r = await api<any>('/rules/apply', { body: {} }); invalidate(); toast.show(`${r.categorized} transactions categorized`); }}>Apply to uncategorized</button><button className="btn btn-primary" onClick={() => setRule(true)}>+ Rule</button></div></div>
         <p className="text-xs text-mute mb-2">Order: your rules → remembered merchants → built-in merchant dictionary. Corrections you make are remembered automatically.</p>
         {rules.data?.length ? <ul className="divide-y divide-line">{rules.data.map((r) => <li key={r.id} className="py-2 text-sm flex justify-between gap-2"><span>If {r.conditions.map((c: any) => `${c.field} ${c.op} “${c.value}”`).join(' and ')} → {r.actions.category && <b>{r.actions.category}</b>}{r.actions.tag && <> #{r.actions.tag}</>}</span><button className="text-bad underline" onClick={async () => { await api(`/rules/${r.id}`, { method: 'DELETE' }); invalidate(); }}>Remove</button></li>)}</ul> : <p className="text-sm text-mute">No custom rules yet.</p>}</div>
-      <div className="card"><h2 className="font-medium mb-2">Exchange rates</h2><p className="text-xs text-mute mb-2">Units per 1 USD. Edit to match your preferred source; rates are frozen onto transactions when saved.</p>
-        <Gate><div className="grid grid-cols-2 gap-2">{fx.data?.map((r) => <FxRow key={r.quote} r={r} />)}</div></Gate></div>
+      <div className="card"><h2 className="font-medium mb-2">Exchange rates</h2><p className="text-xs text-mute mb-2">Units per 1 USD. Rates come from the shared provider feed; a rate you type here is your own override and only affects this workspace. Rates are frozen onto transactions when saved.</p>
+        <div className="grid grid-cols-2 gap-2">{fx.data?.rates?.map((r: any) => <FxRow key={r.quote} r={r} owner={s.me.role === 'owner'} done={() => { fx.reload(); invalidate(); }} />)}</div>{s.me.role !== 'owner' && <p className="text-xs text-mute mt-2">Only the workspace owner can set rates.</p>}</div>
       <div className="card lg:col-span-2"><h2 className="font-medium mb-2">Recent activity</h2>{act.data?.length ? <ul className="text-sm divide-y divide-line max-h-60 overflow-auto">{act.data.slice(0, 30).map((a) => <li key={a.id} className="py-1.5 flex justify-between"><span>{a.action} {a.entity} #{a.entity_id}</span><span className="text-mute">{a.at}</span></li>)}</ul> : <p className="text-sm text-mute">No activity yet.</p>}</div>
     </div>
     {del && <DeleteModal onClose={() => setDel(false)} onDone={() => router.replace('/register')} />}
     {rule && cats.data && <RuleModal cats={cats.data} onClose={() => setRule(false)} onSaved={() => { setRule(false); invalidate(); }} />}
     {toast.node}</>;
 }
-function FxRow({ r }: { r: any }) { const [v, setV] = useState(String(r.rate)); return <label className="flex items-center gap-2 text-sm"><span className="w-10">{r.quote}</span><input className="input num" value={v} disabled={r.quote === 'USD'} onChange={(e) => setV(e.target.value)} onBlur={() => Number(v) > 0 && Number(v) !== r.rate && api('/fx', { method: 'PUT', body: { quote: r.quote, rate: Number(v) } })} /></label>; }
+function FxRow({ r, owner, done }: { r: any; owner: boolean; done: () => void }) {
+  const [v, setV] = useState(String(r.rate ?? '')); const [err, setErr] = useState('');
+  const save = async () => { setErr(''); if (!(Number(v) > 0) || Number(v) === r.rate) return; try { await api('/fx', { method: 'PUT', body: { quote: r.quote, rate: Number(v) } }); done(); } catch (e) { setErr((e as ApiFail).message); } };
+  const clear = async () => { try { await api(`/fx/${r.quote}`, { method: 'DELETE' }); done(); } catch (e) { setErr((e as ApiFail).message); } };
+  const label = r.origin === 'workspace-override' ? 'your override' : r.status === 'missing' ? 'no rate' : `${r.source}${r.effective_at ? ' · ' + String(r.effective_at).slice(0, 10) : ''} · ${r.status}`;
+  return <div className="text-sm"><label className="flex items-center gap-2"><span className="w-10">{r.quote}</span><input className="input num" aria-label={`${r.quote} per 1 USD`} value={v} disabled={r.quote === 'USD' || !owner} onChange={(e) => setV(e.target.value)} onBlur={save} />
+    {owner && r.origin === 'workspace-override' && <button type="button" className="btn !px-2 !py-1 min-h-0" onClick={clear} title="Go back to the provider rate">Reset</button>}</label>
+    <p className={`text-xs ml-12 ${r.status === 'stale' || r.status === 'unverified' || r.status === 'missing' ? 'text-bad' : 'text-mute'}`}>{label}</p>{err && <p role="alert" className="text-xs text-bad ml-12">{err}</p>}</div>;
+}
 function RuleModal({ cats, onClose, onSaved }: any) {
   const [f, setF] = useState({ field: 'description', op: 'contains', value: '', category: '', tag: '' }); const [err, setErr] = useState('');
   return <Modal open onClose={onClose} title="New rule"><form noValidate onSubmit={async (e) => { e.preventDefault(); try { await api('/rules', { body: { conditions: [{ field: f.field, op: f.op, value: f.value }], actions: { ...(f.category && { category: f.category }), ...(f.tag && { tag: f.tag }) } } }); onSaved(); } catch (x) { setErr((x as ApiFail).message); } }}>

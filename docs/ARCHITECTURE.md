@@ -60,6 +60,17 @@ Roles decide *what kind* of action is allowed; ownership decides *whose data*. E
 
 Known limits: `GET /goals`, `/dashboard` and `/notifications` run idempotent system maintenance (due goal schedules, notification generation, net-worth snapshots) whatever the caller's role; they take no caller input. Exchange rates are still one global table shared by all workspaces (editors can write it today); governance and per-workspace scoping are tracked in issue #6. There is no member-invite route yet, so editors and viewers are created by an operator; the matrix applies as soon as they exist.
 
+### Exchange rates
+
+Rates are **units of currency per 1 USD** (USD = 1); `rate(from, to)` is the multiplier from `from` to `to`, and amounts are converted in minor units (JPY has none, INR has paise). There are two layers, implemented in `app/src/lib/fx.ts`:
+
+- **Provider rates** (`fx_rates`, shared by every workspace) carry `source`, `effective_at`, `fetched_at` and a `version`, with every refresh kept in `fx_rate_history`. Only the scheduler's `run-due` job writes them, through `refreshRates`, which needs `FX_PROVIDER_URL` (a JSON feed with USD as base, either `{base_code, time_last_update_unix, rates}` or `{base, date, rates}`). A refresh is skipped if one was tried within 30 minutes, times out after 5 s, and is **rejected whole** if the base is not USD, the data is future-dated or already older than `FX_MAX_AGE_HOURS` (default 48), a supported currency is missing, any rate moved more than 20% from the stored one, or it is not newer than what is stored. A failed refresh leaves the stored rates alone.
+- **Workspace overrides** (`fx_overrides`) are manual rates set by that workspace's **owner** only (`PUT /fx`, `DELETE /fx/:quote`), audited with old and new values, labelled as overrides everywhere and invisible to other workspaces. The API never writes the shared provider table.
+
+A missing rate raises `422 fx_missing`; the code never assumes parity or a hard-coded fallback. The rows the database starts with are placeholders marked `demo-seed` and are reported as **unverified**; a provider rate older than the maximum age is **stale**. Stale and unverified rates are still used, since the app has to show something, but every net-worth and dashboard response carries an `fx` snapshot (which rates, their source and effective time, warnings) and the UI shows it. Transactions keep the rate they were saved with (`fx_rate`). Changing the workspace base currency recalculates the transactions that are not manually overridden with the current rates, as one transaction that rolls back if any rate is missing, and writes the rates used to the audit log.
+
+Limits: no provider is configured by default and none was contacted by the tests (a stubbed `fetch` was used), so live behaviour against a real feed is unverified. Past valuations (net-worth snapshots) are not recomputed when rates change. Holdings are stored in base currency already.
+
 ### Three flows
 
 1. **Link a bank.** core → aggregator `POST /v1/consents` (mobile, AA handle) → aggregator signs a consent request (RS256 detached JWS) → AA returns a handle → user approves at the AA (sandbox: built-in consent screen) → AA notifies the aggregator webhook (signature checked) → core `POST /connections/:id/sync` → aggregator creates a Curve25519 key pair + nonce, requests the FI data, **decrypts** it (ECDH → HKDF → AES-GCM) and returns normalized accounts/transactions → core imports them idempotently by transaction id and checks that its balance equals the bank's.

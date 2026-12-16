@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, ApiFail, fromMinor, invalidate, toMinor, useApi, useSession } from '@/lib/client';
-import { ErrorBox, Field, Loading, Modal, Money, PageHeader, Stat, axis, grid, Gate } from '@/components/ui';
+import { ErrorBox, Field, Loading, Modal, Money, PageHeader, Stat, axis, grid, Gate, FxNote } from '@/components/ui';
 
 export default function NetWorth() {
   const { data, error, reload } = useApi<any>('/networth'); const assets = useApi<any[]>('/assets'); const hold = useApi<any[]>('/holdings'); const { fmt } = useSession(); const [edit, setEdit] = useState<any>(null); const [h, setH] = useState<any>(null);
@@ -10,6 +10,7 @@ export default function NetWorth() {
   const c = data.current;
   return <>
     <PageHeader title="Net worth" actions={<><Gate><button className="btn" onClick={() => setH({})}>+ Holding</button><button className="btn btn-primary" onClick={() => setEdit({})}>+ Asset / liability</button></Gate></>} />
+    <FxNote fx={data.current?.fx} />
     <div className="grid grid-cols-3 gap-3 mb-4"><Stat label="Assets"><Money v={c.assets} className="text-good" /></Stat><Stat label="Liabilities"><Money v={c.liabilities} className="text-bad" /></Stat><Stat label="Net worth"><Money v={c.net_worth} /></Stat></div>
     {data.history.length > 1 ? <div className="card mb-4"><div className="h-56" role="img" aria-label="Net worth over time"><ResponsiveContainer><AreaChart data={data.history}><CartesianGrid stroke={grid} vertical={false} /><XAxis dataKey="date" tick={axis} /><YAxis tick={axis} width={80} tickFormatter={(v) => fmt(v).replace(/\.00$/, '')} domain={['auto', 'auto']} /><Tooltip formatter={(v: any) => fmt(Number(v))} /><Area dataKey="net_worth" name="Net worth" stroke="rgb(var(--brand))" fill="rgb(var(--brand) / 0.15)" /></AreaChart></ResponsiveContainer></div></div> : <p className="card text-sm text-mute mb-4">History builds up as you visit — we snapshot your net worth daily.</p>}
     <div className="grid md:grid-cols-2 gap-4">

@@ -16,7 +16,7 @@ export function upiSummary(c: Ctx) {
   const out = get(`SELECT COALESCE(SUM(-base_amount),0) s, COUNT(*) n ${base} AND kind='expense' AND posted_date BETWEEN ? AND ?`, c.wid, per.start, per.end) as Row;
   const inn = get(`SELECT COALESCE(SUM(base_amount),0) s, COUNT(*) n ${base} AND kind='income' AND posted_date BETWEEN ? AND ?`, c.wid, per.start, per.end) as Row;
   const todayRows = all(`SELECT -amount a, currency ${base} AND kind='expense' AND posted_date=?`, c.wid, today());
-  const inrToday = todayRows.reduce((a, r) => a + (r.currency === 'INR' ? r.a : Math.round(r.a * rate(r.currency, 'INR'))), 0) / 100;
+  const inrToday = todayRows.reduce((a, r) => a + (r.currency === 'INR' ? r.a : Math.round(r.a * rate(r.currency, 'INR', c.wid))), 0) / 100;
   const top = all(`SELECT COALESCE(merchant, upi_vpa, 'Unknown') name, upi_vpa vpa, COUNT(*) n, SUM(-base_amount) total ${base} AND kind='expense' AND posted_date BETWEEN ? AND ? GROUP BY COALESCE(upi_vpa, merchant) ORDER BY total DESC LIMIT 8`, c.wid, per.start, per.end);
   const byApp = new Map<string, number>(); for (const r of all(`SELECT upi_vpa, -base_amount a ${base} AND kind='expense' AND upi_vpa IS NOT NULL AND posted_date BETWEEN ? AND ?`, c.wid, per.start, per.end)) { const k = appOf(r.upi_vpa) ?? handleOf(r.upi_vpa); byApp.set(k, (byApp.get(k) ?? 0) + r.a); }
   const recent = all(`SELECT t.id,t.posted_date,t.description,t.merchant,t.amount,t.currency,t.upi_vpa,t.upi_ref,t.kind,a.name account_name ${base.replace('FROM transactions', 'FROM transactions t JOIN accounts a ON a.id=t.account_id').replace(/workspace_id/, 't.workspace_id').replace('deleted_at', 't.deleted_at').replace('payment_method', 't.payment_method')} ORDER BY t.posted_date DESC, t.id DESC LIMIT 15`, c.wid);

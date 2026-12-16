@@ -19,6 +19,7 @@ import { cardSchema, cardTransactions, listCards } from './cards';
 import { makeLink, ownIdSchema, parseAny, payeeSchema, recordPayment, upiSummary } from './upi';
 import { handleInternal } from './internal';
 import { Perm, can, isPerm } from './permissions';
+import { FX_BASE, listForWorkspace, snapshot as fxSnapshot, workspaceCurrencies, quoteFor, setOverride as setFxOverride, clearOverride as clearFxOverride } from './fx';
 import { listLinks, providers, startLink, syncLink, syncStaleLinks, unlink } from './connections';
 import { CONSENT_TEXT, creditOverview, deleteReports, fetchReport, providerInfo } from './credit';
 import { deleteSchedule, getSchedule, runDueGoalSchedules, saveSchedule, scheduleSchema } from './goalsched';
@@ -74,7 +75,8 @@ route('PATCH', '/settings', 'owner', (c, { body }) => {
   const b = parse(z.object({ name: z.string().min(1).max(80).optional(), base_currency: z.string().refine((x) => x in CURRENCIES).optional(), month_start_day: z.number().int().min(1).max(31).optional(), privacy_mode: z.boolean().optional(), onboarded: z.boolean().optional() }), body);
   if (b.base_currency && b.base_currency !== c.base) {
     tx(() => { run('UPDATE workspaces SET base_currency=? WHERE id=?', b.base_currency, c.wid); const nc = { ...c, base: b.base_currency! };
-      for (const t of all('SELECT id,amount,currency FROM transactions WHERE workspace_id=?', c.wid)) { const r = S.rate(t.currency, nc.base); run('UPDATE transactions SET fx_rate=?, base_amount=? WHERE id=? AND fx_overridden=0', r, S.toBase(nc, t.amount, t.currency, r), t.id); } });
+      for (const t of all('SELECT id,amount,currency FROM transactions WHERE workspace_id=?', c.wid)) { const r = S.rate(t.currency, nc.base, c.wid); run('UPDATE transactions SET fx_rate=?, base_amount=? WHERE id=? AND fx_overridden=0', r, S.toBase(nc, t.amount, t.currency, r), t.id); }
+      audit(c, 'workspace', c.wid, 'base_currency_changed', { from: c.base, to: nc.base, fx: fxSnapshot(c.wid, nc.base, [...workspaceCurrencies(c.wid), c.base]).rates }); });
   }
   if (b.name) run('UPDATE workspaces SET name=? WHERE id=?', b.name, c.wid);
   if (b.month_start_day) run('UPDATE workspaces SET month_start_day=? WHERE id=?', b.month_start_day, c.wid);
@@ -395,8 +397,14 @@ route('GET', '/reports/categories', 'read', (c, { query }) => S.categoryReport(c
 route('GET', '/reports/trend', 'read', (c, { query }) => ({ monthly: S.monthlySeries(c, num(query, 'months') ?? 12), categories: S.categoryTrend(c, num(query, 'months') ?? 6) }));
 route('GET', '/dashboard', 'read', (c) => { runDueGoalSchedules(c); return S.dashboard(c); });
 route('GET', '/insights', 'read', (c) => ({ insights: S.currentInsights(c), health: S.health(c) }));
-route('GET', '/fx', 'read', () => all('SELECT * FROM fx_rates ORDER BY quote'));
-route('PUT', '/fx', 'write', (c, { body }) => { const b = parse(z.object({ quote: z.string().refine((x) => x in CURRENCIES), rate: z.number().positive() }), body); run('INSERT INTO fx_rates(quote,rate) VALUES(?,?) ON CONFLICT(quote) DO UPDATE SET rate=excluded.rate', b.quote, b.rate); return { ok: true }; });
+route('GET', '/fx', 'read', (c) => ({ convention: `units of currency per 1 ${FX_BASE}`, base: c.base, rates: listForWorkspace(c.wid), snapshot: fxSnapshot(c.wid, c.base, workspaceCurrencies(c.wid)) }));
+// Manual rates are workspace-scoped overrides set by the owner. The shared provider table is never written from the API.
+route('PUT', '/fx', 'owner', (c, { body }) => {
+  const b = parse(z.object({ quote: z.string().refine((x) => x in CURRENCIES && x !== FX_BASE), rate: z.number().positive().finite(), note: z.string().max(200).nullish() }), body);
+  const before = (() => { try { return quoteFor(c.wid, b.quote).rate; } catch { return null; } })();
+  setFxOverride(c.wid, c.userId, b.quote, b.rate, b.note); audit(c, 'fx', null, 'override', { quote: b.quote, from: before, to: b.rate, note: b.note ?? null }); return { ok: true };
+});
+route('DELETE', '/fx/:quote', 'owner', (c, { params }) => { const q = params[0]; const n = clearFxOverride(c.wid, q); if (n) audit(c, 'fx', null, 'override_removed', { quote: q }); return { ok: true, removed: n }; });
 route('GET', '/notifications', 'read', (c) => { S.generateNotifications(c); return { items: all('SELECT * FROM notifications WHERE workspace_id=? ORDER BY id DESC LIMIT 50', c.wid), unread: (get('SELECT COUNT(*) n FROM notifications WHERE workspace_id=? AND read_at IS NULL', c.wid) as Row).n }; });
 route('POST', '/notifications/read', 'write', (c) => { run("UPDATE notifications SET read_at=datetime('now') WHERE workspace_id=? AND read_at IS NULL", c.wid); return { ok: true }; });
 route('GET', '/activity', 'read', (c) => all('SELECT * FROM audit_log WHERE workspace_id=? ORDER BY id DESC LIMIT 100', c.wid));
