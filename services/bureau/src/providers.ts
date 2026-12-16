@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { analyze, bandOf } from './analysis.ts';
 import type { AccountType, Enquiry, Tradeline } from './analysis.ts';
 
-export interface ReportRequest { name: string; dob: string; pan: string; mobile: string }
+export interface ReportRequest { name: string; dob: string; pan: string; mobile: string; idempotencyKey?: string }
 export interface BureauReport { provider: string; sample: boolean; report_id: string; generated_at: string; score: { value: number; band: string; model: string; estimated: boolean }; subject: { name: string; pan_last4: string; dob_year: number };
   tradelines: Tradeline[]; enquiries: Enquiry[]; factors: ReturnType<typeof analyze>['factors']; summary: ReturnType<typeof analyze>['summary'] }
 export interface Provider { name: string; sample: boolean; fetch(r: ReportRequest, today: string): Promise<{ score?: number; tradelines: Tradeline[]; enquiries: Enquiry[] }> }
@@ -28,12 +28,15 @@ export const sandboxProvider: Provider = {
 };
 
 /** Calls a licensed partner's API. The partner must return this service's tradeline shape; add a mapping layer per vendor (CIBIL itself is reachable only through member institutions or authorised partners). */
-export const httpProvider = (baseUrl: string, apiKey: string): Provider => ({
+export const httpProvider = (baseUrl: string, apiKey: string, timeoutMs = 45_000): Provider => ({
   name: 'http', sample: false,
   async fetch(req) {
-    const r = await fetch(baseUrl, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }, body: JSON.stringify(req), signal: AbortSignal.timeout(45_000) });
-    if (!r.ok) throw Object.assign(new Error(`Bureau partner returned ${r.status}`), { status: 502, code: 'provider_error' });
-    const j: any = await r.json(); if (!Array.isArray(j.tradelines)) throw Object.assign(new Error('Unexpected partner response'), { status: 502, code: 'provider_error' });
+    // Errors carry `ambiguous`: true when the request may have reached the partner but the outcome is unknown (timeout, dropped connection, unreadable reply), false when the partner clearly refused it.
+    let r: Response; try { r = await fetch(baseUrl, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, 'idempotency-key': req.idempotencyKey ?? '' }, body: JSON.stringify({ name: req.name, dob: req.dob, pan: req.pan, mobile: req.mobile }), signal: AbortSignal.timeout(timeoutMs) }); }
+    catch (e: any) { throw Object.assign(new Error('Bureau partner did not answer'), { status: 502, code: e?.name === 'TimeoutError' ? 'provider_timeout' : 'provider_unreachable', ambiguous: true }); }
+    if (!r.ok) throw Object.assign(new Error(`Bureau partner returned ${r.status}`), { status: 502, code: 'provider_error', ambiguous: r.status >= 500 && r.status !== 503 });
+    let j: any; try { j = await r.json(); } catch { throw Object.assign(new Error('Unreadable partner response'), { status: 502, code: 'provider_bad_response', ambiguous: true }); }
+    if (!Array.isArray(j.tradelines)) throw Object.assign(new Error('Unexpected partner response'), { status: 502, code: 'provider_bad_response', ambiguous: true });
     return { score: typeof j.score === 'number' ? j.score : undefined, tradelines: j.tradelines, enquiries: j.enquiries ?? [] };
   },
 });

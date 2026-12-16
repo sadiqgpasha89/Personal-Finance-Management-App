@@ -352,10 +352,10 @@ route('DELETE', '/connections/:id', 'write', async (c, { params }) => { const l 
 route('GET', '/credit', 'read', async (c) => ({ ...creditOverview(c), provider: await providerInfo(c) }));
 route('POST', '/credit/fetch', 'write', async (c, { body }) => {
   rateLimit('credit:' + c.userId, 5, 3600e3);
-  const b = parse(z.object({ name: z.string().trim().min(2).max(80), dob: date, pan: z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'Enter a valid PAN'), mobile: z.string().regex(/^[6-9]\d{9}$/, 'Enter a 10-digit mobile number'), consent: z.boolean() }), body);
-  return { id: await fetchReport(c, b) };
+  const b = parse(z.object({ name: z.string().trim().min(2).max(80), dob: date, pan: z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'Enter a valid PAN'), mobile: z.string().regex(/^[6-9]\d{9}$/, 'Enter a 10-digit mobile number'), consent: z.boolean(), idempotency_key: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/).optional() }), body);
+  return { id: await fetchReport(c, { ...b, idempotencyKey: b.idempotency_key }) };
 });
-route('DELETE', '/credit', 'write', (c) => { deleteReports(c); return { ok: true }; });
+route('DELETE', '/credit', 'write', async (c) => { await deleteReports(c); return { ok: true }; });
 
 // ---------------- goals ----------------
 route('GET', '/goals', 'read', (c) => { runDueGoalSchedules(c); return all('SELECT * FROM goals WHERE workspace_id=? ORDER BY status, id', c.wid).map((g) => {
